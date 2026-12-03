@@ -274,6 +274,7 @@ hr{border:0;border-top:1px solid var(--line);margin:22px 0}
     </div>
     <div id="feedOut" style="margin-top:14px"></div>
   </section>
+  <section id="remindSec"></section>
   <section id="refreshSec"></section>
   <section>
     <h2>Den optimale surdej</h2>
@@ -920,9 +921,79 @@ function starterInfo(){
   let status, ready=false;
   if(since<pk*0.75) status="Hæver – topper ca. kl. "+hm(f.t+pk*MIN);
   else if(since<=pk*1.6){ status="Er ved toppen nu – klar til brug"; ready=true; }
+  else if(remCfg().on&&remCfg().where==="fridge") status="Står i køleskabet – næste fodring "+dayLabel(nextDue())+" kl. "+hm(nextDue());
   else if(since<48*60) status="Er faldet igen – fodr før brug";
   else status="Sulten – fodr 1–2 gange før du bager";
   return {f,pk,since,status,ready};
+}
+
+/* ---------- fodringspåmindelser ---------- */
+const WD=["søndag","mandag","tirsdag","onsdag","torsdag","fredag","lørdag"];
+function remCfg(){ return Object.assign({on:false,where:"fridge",day:0,time:"10:00",t1:"08:00",t2:"20:00",notify:false},state.remind||{}); }
+function atHM(base,hhmm){ const [h,m]=(hhmm||"10:00").split(":").map(Number); const d=new Date(base); d.setHours(h,m,0,0); return d.getTime(); }
+function nextWeekday(from,day,hhmm){ const d=new Date(atHM(from,hhmm)); for(let i=0;i<15;i++){ if(d.getDay()===+day&&d.getTime()>=from) return d.getTime(); d.setDate(d.getDate()+1); } return d.getTime(); }
+function nextTwice(from,r){ let best=null; for(let k=0;k<3;k++) for(const hh of [r.t1,r.t2]){ const b=new Date(from); b.setDate(b.getDate()+k); const t=atHM(b,hh); if(t>=from&&(!best||t<best)) best=t; } return best; }
+function nextDue(){
+  const r=remCfg(); if(!r.on) return null;
+  const f=lastFeed();
+  if(r.where==="fridge") return nextWeekday(f?f.t+4*86400000:Date.now(),r.day,r.time);
+  return nextTwice(f?f.t+6*HOUR:Date.now(),r);
+}
+function remCard(){
+  const r=remCfg(); if(!r.on) return "";
+  const due=nextDue(), now=Date.now(), over=due<=now, soon=!over&&due-now<3*HOUR;
+  return `<div class="${over?"warn":soon?"note":"ok"}" style="margin:0 0 16px"><b>${over?"⏰ Surdejen skal fodres":"Næste fodring"}</b> · ${over?"det skulle være sket "+dayLabel(due)+" kl. "+hm(due):dayLabel(due)+" kl. "+hm(due)}<br><small>${r.where==="fridge"?"Står i køleskabet · fodres én gang om ugen":"Står på bordet · fodres morgen og aften"}</small>${over||soon?`<div class="row" style="margin-top:8px"><button class="btn small" data-act="logFeed">Jeg har fodret nu</button></div>`:""}</div>`;
+}
+function gcalLink(title,start,rrule,details){
+  const f=t=>{ const d=new Date(t); return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"T"+pad(d.getHours())+pad(d.getMinutes())+"00"; };
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(title)+"&dates="+f(start)+"/"+f(start+15*MIN)+"&ctz=Europe%2FCopenhagen&recur="+encodeURIComponent("RRULE:"+rrule)+"&details="+encodeURIComponent(details);
+}
+function remEvents(){
+  const r=remCfg(), now=Date.now();
+  if(r.where==="fridge") return [{label:"Ugentlig fodring",title:"Fodr surdejen",start:nextWeekday(now,r.day,r.time),rrule:"FREQ=WEEKLY",details:"Surdejen i køleskabet: behold 20–30 g, fodr 1:5:5 (fx 20 g surdej + 100 g vand + 100 g hvedemel), lad den stå 1–2 timer på bordet og sæt den i køleskabet igen. Tryk 'Fodret nu' i Surdej-appen."}];
+  const d="Surdejen på bordet: behold 20 g, fodr 1:5:5 (20 g surdej + 100 g vand + 100 g hvedemel). Tryk 'Fodret nu' i Surdej-appen.";
+  return [{label:"Morgenfodring",title:"Fodr surdejen (morgen)",start:nextTwice(now,{t1:r.t1,t2:r.t1}),rrule:"FREQ=DAILY",details:d},{label:"Aftenfodring",title:"Fodr surdejen (aften)",start:nextTwice(now,{t1:r.t2,t2:r.t2}),rrule:"FREQ=DAILY",details:d}];
+}
+function icsText(){
+  const f=t=>{ const d=new Date(t); return d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+"T"+pad(d.getHours())+pad(d.getMinutes())+"00"; };
+  const z=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d+/,"");
+  const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Surdej//DA"];
+  remEvents().forEach((e,i)=>L.push("BEGIN:VEVENT","UID:surdej-fodring-"+(remCfg().where)+"-"+i+"@surdej","DTSTAMP:"+z,"DTSTART:"+f(e.start),"DURATION:PT15M","RRULE:"+e.rrule,"SUMMARY:"+e.title,"DESCRIPTION:"+e.details.replace(/,/g,"\\,"),"BEGIN:VALARM","TRIGGER:PT0M","ACTION:DISPLAY","DESCRIPTION:"+e.title,"END:VALARM","END:VEVENT"));
+  L.push("END:VCALENDAR"); return L.join("\r\n");
+}
+const inFrame=(()=>{ try{ return window.self!==window.top; }catch(e){ return true; } })();
+const canNotify=()=>!inFrame&&"Notification" in window&&"serviceWorker" in navigator;
+function remindHtml(){
+  const r=remCfg(), q=quietCfg();
+  const qWarn=t=>{ const [h,m]=t.split(":").map(Number); return inQuiet(new Date(2026,0,5,h,m).getTime()); };
+  let h=`<h2>Påmindelse om fodring</h2><p class="muted">Valgfrit. Appen holder øje med, hvornår surdejen skal fodres, ud fra hvor den står og din sidste fodring.</p>
+    <div class="seg" style="margin-top:10px"><button data-act="remSet" data-k="on" data-v="0" aria-pressed="${!r.on}">Fra</button><button data-act="remSet" data-k="on" data-v="1" aria-pressed="${r.on}">Til</button></div>`;
+  if(!r.on) return h;
+  h+=`<div class="fields" style="margin-top:14px">
+    <div class="field"><label>Min surdej står</label><div class="seg"><button data-act="remSet" data-k="where" data-v="fridge" aria-pressed="${r.where==="fridge"}">I køleskabet<small>Fodres ugentligt</small></button><button data-act="remSet" data-k="where" data-v="counter" aria-pressed="${r.where==="counter"}">På bordet<small>Morgen og aften</small></button></div></div>
+    ${r.where==="fridge"?`<div class="two"><div class="field"><label for="remDay">Dag</label><select id="remDay">${WD.map((d,i)=>`<option value="${i}" ${+r.day===i?"selected":""}>${d[0].toUpperCase()+d.slice(1)}</option>`).join("")}</select></div><div class="field"><label for="remTime">Klokken</label><input type="time" id="remTime" value="${esc(r.time)}"></div></div>
+      <small>Fodr 1:5:5, lad den stå 1–2 timer på bordet, og sæt den tilbage i køleskabet. Fodrer du til bagning ind imellem, rykkes næste påmindelse automatisk.</small>`
+    :`<div class="two"><div class="field"><label for="remT1">Morgen</label><input type="time" id="remT1" value="${esc(r.t1)}"></div><div class="field"><label for="remT2">Aften</label><input type="time" id="remT2" value="${esc(r.t2)}"></div></div>
+      <small>Fodr 1:5:5 hver gang. Ved ${state.feed.temp} °C topper den efter ca. ${dur(peakMin(5,state.feed.temp))}, så den aldrig sulter.</small>`}
+    ${[r.where==="fridge"?r.time:r.t1,r.where==="fridge"?null:r.t2].filter(Boolean).some(qWarn)?`<p class="warn">Et tidspunkt ligger i dine rolige timer (${hhmm(q.from)}–${hhmm(q.to)}).</p>`:""}
+  </div>
+  <div style="margin-top:12px">${remCard()}</div>
+  <h3 style="margin-top:6px">Få besked på telefonen</h3>
+  <p class="mini muted">Den sikre vej er kalenderen: den giver en notifikation, også når appen er lukket.</p>
+  <div class="row" style="margin-top:8px">${remEvents().map(e=>`<a class="btn small" target="_blank" rel="noopener" href="${gcalLink(e.title,e.start,e.rrule,e.details)}">Læg ${e.label.toLowerCase()} i Google Kalender</a>`).join("")}</div>
+  ${!inFrame?`<button class="btn small quiet" style="margin-top:8px" data-act="remIcs">Hent kalenderfil (andre kalendere)</button>`:""}
+  <small style="display:block;margin-top:6px">Skifter du mellem køleskab og bord, så slet den gamle aftale i kalenderen og læg den nye ind.</small>
+  ${canNotify()?`<div class="field" style="margin-top:14px"><label>Notifikation fra appen</label><div class="seg"><button data-act="remNotif" data-v="0" aria-pressed="${!r.notify}">Fra</button><button data-act="remNotif" data-v="1" aria-pressed="${r.notify}">Til</button></div><small>Viser en notifikation, når fodringen er overskredet, og appen er åben eller lige har været det. Telefonen kan ikke vække en lukket web-app, så brug også kalenderen.</small></div>`
+    :`<p class="mini muted" style="margin-top:10px">Notifikationer direkte fra appen virker kun i den installerede app fra GitHub – her bruger du kalenderen.</p>`}`;
+  return h;
+}
+function remOut(){ const el=$("#remindSec"); if(el) el.innerHTML=remindHtml(); }
+function remNotify(){
+  const r=remCfg(); if(!r.on||!r.notify||!canNotify()||Notification.permission!=="granted") return;
+  const due=nextDue(); if(!due||due>Date.now()||(state.remind&&state.remind.lastNote===due)) return;
+  state.remind=Object.assign(remCfg(),{lastNote:due}); save();
+  const body=r.where==="fridge"?"Det er tid til den ugentlige fodring. Fodr 1:5:5, og sæt den tilbage i køleskabet.":"Det er tid til at fodre. Fodr 1:5:5.";
+  navigator.serviceWorker.getRegistration().then(reg=>{ if(reg) reg.showNotification("Fodr surdejen",{body,icon:"icon-192.png",badge:"icon-192.png",tag:"surdej-fodring"}); }).catch(()=>{});
 }
 
 /* ---------- views ---------- */
@@ -931,7 +1002,7 @@ function renderHome(){
   $("#greet").textContent = h<5?"God nat":h<10?"God morgen":h<17?"God dag":"God aften";
   const si=starterInfo();
   $("#greetSub").textContent = si ? "Surdejen: "+si.status.toLowerCase()+"." : "Log din første fodring under Surdej, så holder appen øje med den.";
-  $("#homeStarter").innerHTML=nsCard(false);
+  $("#homeStarter").innerHTML=remCard()+nsCard(false);
   const p=state.plan, box=$("#homeNow");
   if(p){
     const i=p.steps.findIndex((s,k)=>!(p.done&&p.done[k]));
@@ -1003,7 +1074,7 @@ function nsTomorrow(n,day,N,LST,W,D){
   return `<div class="${morning?"warn":"note"}" style="margin-top:12px"><b>${morning?"⏰ I morgen tidlig":"I morgen"} · ${esc(nx.t)}</b>${D.test?"<br><span class=\"mini\">Hvis den ikke er klar i dag:</span>":""}<br>${esc(first)}${nx.tasks.length>1?`<br><span class="mini muted">+ ${nx.tasks.length-1} opgave${nx.tasks.length>2?"r":""} mere i løbet af dagen</span>`:""}${morning?`<br><span class="mini">Starter om morgenen – sæt evt. en alarm, og sørg for at have mel nok.</span>`:""}</div>`;
 }
 function renderStarter(){
-  $("#refreshSec").innerHTML=refreshHtml();
+  $("#refreshSec").innerHTML=refreshHtml(); remOut();
   $("#nsSec").innerHTML = state.ns ? nsCard(true) : `<div class="note" style="margin-bottom:16px"><strong>Ny surdej fra bunden?</strong><p>Appen guider dig dag for dag – med mængder, vandtemperatur og hvad du kan forvente. Dagens opgaver vises på forsiden.</p>
   <p class="mini"><b>7 dage:</b> Den sikre vej ved almindelig stuetemperatur.<br><b>5 dage:</b> Kræver 26–28 °C, fuldkornsrug og to fodringer om dagen fra dag 3. Den lykkes ofte, men ikke altid – bliver den ikke klar, giver guiden dig bare ekstra dage.</p>
   <div class="row" style="margin-top:10px"><button class="btn" data-act="nsStart" data-plan="7" data-back="0">Start 7 dage</button><button class="btn" data-act="nsStart" data-plan="5" data-back="0">Start 5 dage</button></div>
@@ -1824,6 +1895,11 @@ const A={
     if(k.startsWith("refresh.")) refreshOut(); else if(k.startsWith("water.")||$("#waterOut")) waterOut(); else if(k.startsWith("feed.")){ feedOut(); refreshOut(); } else calcOut();
   },
   ratio(el){ state.feed.ratio=+el.dataset.r; save(); renderStarter(); },
+  remSet(el){ const k=el.dataset.k, v=el.dataset.v; state.remind=Object.assign(remCfg(),{[k]:k==="on"?v==="1":v}); save(); renderAll(); },
+  remIcs(){ const b=new Blob([icsText()],{type:"text/calendar"}), a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="surdej-fodring.ics"; document.body.appendChild(a); a.click(); a.remove(); toast("Kalenderfil hentet – åbn den"); },
+  remNotif(el){ const on=el.dataset.v==="1";
+    if(!on){ state.remind=Object.assign(remCfg(),{notify:false}); save(); remOut(); return; }
+    Notification.requestPermission().then(p=>{ if(p==="granted"){ state.remind=Object.assign(remCfg(),{notify:true}); save(); remOut(); toast("Notifikationer slået til"); remNotify(); } else { toast("Notifikationer er ikke tilladt"); remOut(); } }); },
   logFeed(){ state.feeds.push({t:Date.now(),ratio:state.feed.ratio,temp:state.feed.temp}); if(state.feeds.length>60) state.feeds=state.feeds.slice(-60); save(); toast("Fodring gemt"); renderAll(); },
   delFeed(el){ state.feeds=state.feeds.filter(f=>f.t!=+el.dataset.t); save(); renderAll(); },
   presetBuns(){
@@ -1920,6 +1996,7 @@ document.addEventListener("change",e=>{
   if(el.dataset.shape&&el.value!==""){ const kd=el.dataset.shape, x=SHAPES[kd][+el.value]; state[kd].weight=x[1]; save(); const i=document.querySelector(`[data-bind="${kd}.weight"]`); if(i) i.value=x[1]; calcOut(); toast(x[0]+": "+x[1]+" g"); return; }
   if(el.dataset.nsw){ const v=parseInt(el.value,10), n=state.ns; n.actual=n.actual||{}; if(v>0) n.actual[el.dataset.nsw]=v; else delete n.actual[el.dataset.nsw]; save(); renderAll(); toast(v>0?"Mængderne er tilpasset "+v+" g":"Nulstillet"); return; }
   if(el.id==="poReady"||el.id==="poEarliest"){ const t=new Date(el.value).getTime(); if(!isNaN(t)){ ui.form[el.id==="poReady"?"ready":"earliest"]=t; ui.pick=0; keepView(renderPlan); } return; }
+  if(["remDay","remTime","remT1","remT2"].includes(el.id)&&el.value!==""){ const k={remDay:"day",remTime:"time",remT1:"t1",remT2:"t2"}[el.id]; state.remind=Object.assign(remCfg(),{[k]:el.value}); save(); renderAll(); return; }
   if(el.id==="famagMin"){ const v=parseInt(el.value,10); state.famagMin=v>0?v:null; save(); calcOut(); return; }
   if(el.id==="poNeed"){ const v=parseInt(el.value,10); ui.form.needG=v>0?v:null; ui.pick=0; keepView(renderPlan); return; }
   if(el.id==="poVar"){ ui.form.variant=el.value; ui.pick=0; keepView(renderPlan); return; }
@@ -1978,7 +2055,8 @@ setInterval(()=>{
   if(typing||$("#modal").classList.contains("on")) return;
 },1000);
 setInterval(()=>{ const ae=document.activeElement; if(ae&&/INPUT|SELECT|TEXTAREA/.test(ae.tagName)) return; if(Date.now()-lastScroll<20000) return; if($("#modal").classList.contains("on")) return; keepView(()=>{ if(ui.tab==="hjem") renderHome(); else if(ui.tab==="plan"&&state.plan) renderPlan(); else if(ui.tab==="surdej") renderStarter(); }); },30000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ renderAll(); if(wake===null&&$("#wakeState").textContent==="Til") toggleWake(); } });
+setInterval(remNotify,60000); setTimeout(remNotify,1500);
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ renderAll(); remNotify(); if(wake===null&&$("#wakeState").textContent==="Til") toggleWake(); } });
 })();
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>{ navigator.serviceWorker.register("sw.js").catch(()=>{}); }); }
 </script>
