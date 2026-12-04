@@ -1,4 +1,4 @@
-const CACHE = "surdej-v31";
+const CACHE = "surdej-v32";
 const CORE = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
@@ -14,3 +14,17 @@ self.addEventListener("fetch", e => {
   }
 });
 self.addEventListener("notificationclick", e => { e.notification.close(); e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(cs => { for (const c of cs) { if ("focus" in c) { c.navigate && c.navigate("./#surdej"); return c.focus(); } } return self.clients.openWindow("./#surdej"); })); });
+/* Fodringspåmindelse i baggrunden (Chrome på Android, når appen er installeret) */
+self.addEventListener("periodicsync", e => {
+  if (e.tag !== "surdej-fodring") return;
+  e.waitUntil((async () => {
+    const c = await caches.open("surdej-meta"), r = await c.match("/__remind"); if (!r) return;
+    const m = await r.json(); if (!m.due) return;
+    const now = Date.now(), h = new Date(now).getHours();
+    if (h >= 21 || h < 7) return;
+    if (now < m.due - 3 * 3600000) return;
+    const seen = await c.match("/__notified"); if (seen && (await seen.text()) === String(m.due)) return;
+    await c.put("/__notified", new Response(String(m.due)));
+    await self.registration.showNotification("Fodr surdejen", { body: m.body, icon: "icon-192.png", badge: "icon-192.png", tag: "surdej-fodring", data: { url: "./#surdej" } });
+  })());
+});

@@ -621,6 +621,7 @@ function merge(s){ const d=defaults(); if(s&&s.inv&&!Array.isArray(s.inv.items))
 let state = (()=>{ try{ const s=JSON.parse(localStorage.getItem(LS)||"null"); if(s) return merge(s);}catch(e){} return defaults(); })();
 let dbDoc=null, pushT=null;
 function save(){
+  clearTimeout(save._r); save._r=setTimeout(()=>{ try{ remSync(); }catch(e){} },800);
   state.updatedAt=Date.now();
   try{ localStorage.setItem(LS,JSON.stringify(state)); }catch(e){}
   clearTimeout(pushT); pushT=setTimeout(pushRemote,1200);
@@ -1071,9 +1072,20 @@ function remindHtml(){
   <div class="row" style="margin-top:8px">${remEvents().map(e=>`<a class="btn small" target="_blank" rel="noopener" href="${gcalLink(e.title,e.start,e.rrule,e.details)}">Læg ${e.label.toLowerCase()} i Google Kalender</a>`).join("")}</div>
   ${!inFrame?`<button class="btn small quiet" style="margin-top:8px" data-act="remIcs">Hent kalenderfil (andre kalendere)</button>`:""}
   <small style="display:block;margin-top:6px">Skifter du mellem køleskab og bord, så slet den gamle aftale i kalenderen og læg den nye ind.</small>
-  ${canNotify()?`<div class="field" style="margin-top:14px"><label>Notifikation fra appen</label><div class="seg"><button data-act="remNotif" data-v="0" aria-pressed="${!r.notify}">Fra</button><button data-act="remNotif" data-v="1" aria-pressed="${r.notify}">Til</button></div><small>Viser en notifikation, når fodringen er overskredet, og appen er åben eller lige har været det. Telefonen kan ikke vække en lukket web-app, så brug også kalenderen.</small></div>`
+  ${canNotify()?`<div class="field" style="margin-top:14px"><label>Notifikation fra appen</label><div class="seg"><button data-act="remNotif" data-v="0" aria-pressed="${!r.notify}">Fra</button><button data-act="remNotif" data-v="1" aria-pressed="${r.notify}">Til</button></div><small>Ligesom i Familiebudget: Chrome vækker appen i baggrunden et par gange i døgnet og giver besked, når fodringen nærmer sig – også når appen er lukket. Chrome bestemmer selv hvornår, så beskeden kan komme op til nogle timer før eller efter. Til fodring i køleskabet er det fint; til fodring på bordet er kalenderen mere præcis.</small></div>`
     :`<p class="mini muted" style="margin-top:10px">Notifikationer direkte fra appen virker kun i den installerede app fra GitHub – her bruger du kalenderen.</p>`}`;
   return h;
+}
+async function remSync(){
+  if(!canNotify()) return;
+  try{
+    const r=remCfg(), on=r.on&&r.notify&&Notification.permission==="granted";
+    const c=await caches.open("surdej-meta");
+    const due=on?nextDue():null;
+    await c.put("/__remind",new Response(JSON.stringify(on?{due,where:r.where,body:r.where==="fridge"?"Tid til den ugentlige fodring. Fodr 1:5:5, og sæt den tilbage i køleskabet.":"Tid til at fodre. Fodr 1:5:5."}:{due:null})));
+    const reg=await navigator.serviceWorker.ready;
+    if(reg.periodicSync){ if(on){ await reg.periodicSync.register("surdej-fodring",{minInterval:6*HOUR}); ui.bgSync=true; } else await reg.periodicSync.unregister("surdej-fodring"); }
+  }catch(e){ ui.bgSync=false; }
 }
 function remOut(){ const el=$("#remindSec"); if(!el) return; const was=$("#remDet"), open=was?was.open:false; el.innerHTML=`<details id="remDet"${open?" open":""}><summary>Påmindelse om fodring</summary><div class="dbody">${remindHtml()}</div></details>`; }
 function remNotify(){
@@ -1999,8 +2011,8 @@ const A={
   remSet(el){ const k=el.dataset.k, v=el.dataset.v; state.remind=Object.assign(remCfg(),{[k]:k==="on"?v==="1":v}); save(); renderAll(); },
   remIcs(){ const b=new Blob([icsText()],{type:"text/calendar"}), a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="surdej-fodring.ics"; document.body.appendChild(a); a.click(); a.remove(); toast("Kalenderfil hentet – åbn den"); },
   remNotif(el){ const on=el.dataset.v==="1";
-    if(!on){ state.remind=Object.assign(remCfg(),{notify:false}); save(); remOut(); return; }
-    Notification.requestPermission().then(p=>{ if(p==="granted"){ state.remind=Object.assign(remCfg(),{notify:true}); save(); remOut(); toast("Notifikationer slået til"); remNotify(); } else { toast("Notifikationer er ikke tilladt"); remOut(); } }); },
+    if(!on){ state.remind=Object.assign(remCfg(),{notify:false}); save(); remOut(); remSync(); return; }
+    Notification.requestPermission().then(p=>{ if(p==="granted"){ state.remind=Object.assign(remCfg(),{notify:true}); save(); remOut(); remSync().then(()=>{ navigator.serviceWorker.ready.then(reg=>reg.showNotification("Surdej",{body:"Notifikationer er slået til. Du får besked, når surdejen skal fodres.",icon:"icon-192.png",tag:"surdej-test"})).catch(()=>{}); }); toast("Notifikationer slået til"); } else { toast("Notifikationer er ikke tilladt"); remOut(); } }); },
   logFeed(){ state.feeds.push({t:Date.now(),ratio:state.feed.ratio,temp:state.feed.temp}); if(state.feeds.length>60) state.feeds=state.feeds.slice(-60);
     const r=state.feed.ratio, st=Math.ceil(state.feed.need*1.1/(1+2*r)), m=deductMel(st*r,"hvedemel"); save(); toast("Fodring gemt"+m); renderAll(); },
   feedDed(el){ state.feedDeduct=el.dataset.v==="1"; save(); renderMel(); },
