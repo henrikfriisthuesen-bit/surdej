@@ -676,8 +676,8 @@ function refreshCalc(need,T){
 }
 function refreshSteps(o){
   const rc=refreshCalc(o.needG>0?o.needG:(levNeed(o.recipe)||210),o.temp), mel=o.recipe==="rye"?"rugmel":"hvedemel";
-  return [{lev:true,t:"Opfrisk 1: surdej fra køleskabet",d:rc.d1,k:"act",x:"Tag "+rc.st+" g surdej fra køleskabet. Fodr med "+rc.a1+" g vand og "+rc.a1+" g "+mel+" (1:3:3). Dæk til."},
-          {lev:true,t:"Opfrisk 2: fodr igen",d:rc.d2,k:"act",x:"Tilsæt "+rc.a2+" g vand og "+rc.a2+" g "+mel+" (1:1:1). Klar når den er fordoblet og hvælvet – du har ca. "+rc.tot+" g."}];
+  return [{lev:true,t:"Opfrisk 1: surdej fra køleskabet",d:rc.d1,k:"act",x:"Tag "+rc.st+" g surdej fra køleskabet. Fodr med "+rc.a1+" g vand og "+rc.a1+" g "+mel+" (1:3:3). Dæk til.",melG:rc.a1},
+          {lev:true,t:"Opfrisk 2: fodr igen",d:rc.d2,k:"act",x:"Tilsæt "+rc.a2+" g vand og "+rc.a2+" g "+mel+" (1:1:1). Klar når den er fordoblet og hvælvet – du har ca. "+rc.tot+" g.",melG:rc.a2}];
 }
 function refreshHtml(){
   const T=state.feed.temp, need=state.refresh.need, rc=refreshCalc(need,T);
@@ -927,6 +927,65 @@ function starterInfo(){
   return {f,pk,since,status,ready};
 }
 
+/* ---------- mine opskrifter ---------- */
+const PRESET_KEYS={bread:["count","weight","hyd","lev","salt","whole","wholeType","maltType","malt","prep","prepMin"],buns:["count","weight","hyd","lev","salt","coarse","coarseType","maltType","malt","prep","prepMin"],pizza:["diam","thick","count","weight","hyd","salt","sugar","yt","yeast","method","pf","pfPct","flour","prep","prepMin"]};
+function presetsFor(kind){ return (state.presets||[]).filter(p=>p.kind===kind); }
+function presetMatch(p){ const b=state[p.kind]; return PRESET_KEYS[p.kind].every(k=>p.data[k]==null||String(b[k])===String(p.data[k]))&&(!p.mixer||p.mixer===state.mixer); }
+function presetBar(kind){
+  const L=presetsFor(kind);
+  return `<div class="field"><label>Mine opskrifter</label><div class="chips" style="margin-top:0">${L.map(p=>`<button class="btn small ${presetMatch(p)?"":"quiet"}" data-act="presetUse" data-id="${p.id}">${presetMatch(p)?"✓ ":""}${esc(p.name)}</button>`).join("")}<button class="btn small ghost" data-act="presetSave" data-kind="${kind}">+ Gem som min opskrift</button></div>
+    ${L.length?`<small>Tryk for at bruge. ${L.some(presetMatch)?`<button class="btn small ghost" style="margin-top:4px" data-act="presetUpdate" data-id="${L.find(presetMatch).id}">Slet ${esc(L.find(presetMatch).name)}</button>`:"Ændrer du noget, kan du gemme det som en ny."}</small>`:""}</div>`;
+}
+function seedPresets(){
+  if(state.presetsSeeded) return; state.presetsSeeded=true;
+  state.presets=state.presets||[];
+  if(!state.presets.some(p=>p.kind==="buns")) state.presets.push({id:"p-boller",kind:"buns",name:"Mine boller",mixer:"famag",data:{count:15,weight:85,hyd:66,lev:25,salt:2,coarse:20,coarseType:"rugmel",maltType:"none",malt:0,prep:"fermentolyse",prepMin:30}});
+}
+
+/* ---------- dejtemperatur efter æltning ---------- */
+function bulkIndex(p){ return p.steps.findIndex(x=>x.k==="wait"&&/Hævning|Puntata/.test(x.t)); }
+function targetDDT(p){ return p.recipe==="pizza"?DDT.pizza:p.recipe==="buns"?DDT.buns:DDT.bread; }
+function doughTempBox(p,compact){
+  const bi=bulkIndex(p); if(bi<1) return "";
+  const done=p.done||{}, mixDone=done[bi-1]||Date.now()>=p.steps[bi].s-10*MIN;
+  if(!mixDone||done[bi]||Date.now()>p.steps[bi].e) return "";
+  const tgt=targetDDT(p);
+  if(p.doughT){
+    const d=p.doughT, msg=d>tgt+1.5?"Dejen er varm, så den hæver hurtigere."+(famag()?" Brug 2–3 °C koldere vand næste gang – Famag'en varmer.":""):d<tgt-1.5?"Dejen er kølig, så den hæver langsommere. Stil den gerne et lunt sted.":"Lige i skabet.";
+    return `<div class="${Math.abs(d-tgt)>1.5?"note":"ok"}" style="margin-top:10px"><b>Dejen målte ${String(d).replace(".",",")} °C</b> (mål ${tgt} °C). ${esc(msg)}${p.doughAdj?` Hævningen er ${p.doughAdj>0?"forlænget":"forkortet"} ${dur(Math.abs(p.doughAdj))}.`:""} <button class="btn small ghost" style="margin-top:6px" data-act="doughClear">Ret</button></div>`;
+  }
+  return `<div class="note" style="margin-top:10px"><b>Mål dejen efter æltning</b><br><small style="margin:0">Stik et termometer midt i dejen. Planen retter hævetiden til (mål ${tgt} °C).</small>
+    <div class="row" style="margin-top:8px;align-items:center"><input id="doughT" class="plain" inputmode="decimal" placeholder="${tgt}" style="flex:0 0 96px"><span>°C</span><button class="btn small" data-act="doughSet">Ret planen</button></div></div>`;
+}
+function applyDoughT(p,d){
+  const bi=bulkIndex(p); if(bi<0) return;
+  const b=p.steps[bi], base=b.baseD||Math.round((b.e-b.s)/MIN); b.baseD=base;
+  const eff=(d+p.temp)/2, newD=Math.max(60,Math.round(base*F(eff)/F(p.temp)/5)*5);
+  const delta=(newD-Math.round((b.e-b.s)/MIN))*MIN; if(!delta){ p.doughT=d; return; }
+  b.e+=delta; p.doughAdj=(p.doughAdj||0)+delta/MIN;
+  const nx=p.steps[bi+1];
+  if(nx&&nx.flex&&(nx.e-nx.s-delta)>=(nx.min||60)*MIN){ nx.s+=delta; }
+  else { p.steps.forEach((x,j)=>{ if(j>bi){ x.s+=delta; x.e+=delta; if(x.subs) x.subs.forEach(sb=>sb.at+=delta); } }); p.ready+=delta; }
+  p.doughT=d;
+}
+
+/* ---------- genoplivning ---------- */
+function neglectDays(){ const f=lastFeed(); return f?(Date.now()-f.t)/86400000:0; }
+function reviveHtml(){
+  const n=neglectDays(); if(n<14) return "";
+  return `<div class="warn" style="margin-bottom:16px"><b>Surdejen har ikke været fodret i ${Math.floor(n)} dage</b><br>Den lever sikkert, men er træt. Giv den 2–3 fodringer, før du bager:
+    <ol style="margin:8px 0 0;padding-left:20px"><li>Hæld evt. grå væske fra. Behold 20 g, og fodr 1:2:2 med halvt fuldkornsrug og halvt hvedemel (40 g + 40 g vand ved ca. 30 °C). Stil den lunt, 24–27 °C.</li><li>Efter 8–12 timer: Behold 20 g, og fodr 1:2:2 igen.</li><li>Fordobler den sig nu på 4–6 timer, er den klar. Ellers én fodring mere.</li></ol>
+    <small>Plan lægger automatisk de to fodringer ind, når du planlægger bagning. Lyserøde eller orange striber eller lodne pletter betyder, at den skal smides ud.</small></div>`;
+}
+
+/* ---------- mel ved fodring ---------- */
+function deductMel(g,key){
+  if(state.feedDeduct===false||!(g>0)) return "";
+  const it=invItems().find(x=>x.key===(key||"hvedemel")); if(!it||it.kg==null) return "";
+  it.kg=Math.max(0,Math.round((it.kg-g/1000)*1000)/1000); updBadge();
+  return " · −"+Math.round(g)+" g "+it.name.split(" (")[0].split(",")[0].toLowerCase();
+}
+
 /* ---------- fodringspåmindelser ---------- */
 const WD=["søndag","mandag","tirsdag","onsdag","torsdag","fredag","lørdag"];
 function remCfg(){ return Object.assign({on:false,where:"fridge",day:0,time:"10:00",t1:"08:00",t2:"20:00",notify:false},state.remind||{}); }
@@ -1015,7 +1074,7 @@ function renderHome(){
       const nxt=p.steps[i+1];
       box.innerHTML=`<div class="now">
         <span class="kind-tag"><i style="background:${KCOL[s.k]}"></i>${esc(TEMPLATES[p.recipe].name)} · trin ${i+1} af ${p.steps.length}</span>
-        <div class="what">${started?"Nu":"Næste"}: ${esc(s.t)}</div>
+        <div class="what">${started?"Nu":"Næste"}: ${esc(s.t)}</div>${doughTempBox(p,true)}
         <div class="when num" style="margin-top:6px">${started?(s.k==="act"?"Nu":hm(s.e)):hm(s.s)}</div>
         <p class="muted">${started?(s.k==="act"?"Startede kl. "+hm(s.s):"Færdig "+untilTxt(s.e-now)):dayLabel(s.s)+", "+untilTxt(s.s-now)}</p>
         ${started&&s.k!=="act"?`<div class="bar"><b style="width:${pct}%;background:${KCOL[s.k]}"></b></div>`:""}
@@ -1075,12 +1134,13 @@ function nsTomorrow(n,day,N,LST,W,D){
 }
 function renderStarter(){
   $("#refreshSec").innerHTML=refreshHtml(); remOut();
-  $("#nsSec").innerHTML = state.ns ? nsCard(true) : `<div class="note" style="margin-bottom:16px"><strong>Ny surdej fra bunden?</strong><p>Appen guider dig dag for dag – med mængder, vandtemperatur og hvad du kan forvente. Dagens opgaver vises på forsiden.</p>
+
+  $("#nsSec").innerHTML = reviveHtml() + (state.ns ? nsCard(true) : `<div class="note" style="margin-bottom:16px"><strong>Ny surdej fra bunden?</strong><p>Appen guider dig dag for dag – med mængder, vandtemperatur og hvad du kan forvente. Dagens opgaver vises på forsiden.</p>
   <p class="mini"><b>7 dage:</b> Den sikre vej ved almindelig stuetemperatur.<br><b>5 dage:</b> Kræver 26–28 °C, fuldkornsrug og to fodringer om dagen fra dag 3. Den lykkes ofte, men ikke altid – bliver den ikke klar, giver guiden dig bare ekstra dage.</p>
   <div class="row" style="margin-top:10px"><button class="btn" data-act="nsStart" data-plan="7" data-back="0">Start 7 dage</button><button class="btn" data-act="nsStart" data-plan="5" data-back="0">Start 5 dage</button></div>
   <p class="mini" style="margin-top:12px"><b>Opskriftskortet, 6 dage:</b> Din egen opskrift med rug og hvede ved 20–21 °C, to fodringer dag 5–6 og flydetest.</p>
   <div class="row" style="margin-top:8px"><button class="btn quiet" data-act="nsStart" data-plan="6" data-back="0">Start opskriftskortet</button><button class="btn small quiet" data-act="nsStart" data-plan="6" data-back="1">Kortet – startede i går</button></div>
-  <div class="row" style="margin-top:8px"><button class="btn small quiet" data-act="nsStart" data-plan="7" data-back="1">7 dage – startede i går</button><button class="btn small quiet" data-act="nsStart" data-plan="5" data-back="1">5 dage – startede i går</button></div></div>`;
+  <div class="row" style="margin-top:8px"><button class="btn small quiet" data-act="nsStart" data-plan="7" data-back="1">7 dage – startede i går</button><button class="btn small quiet" data-act="nsStart" data-plan="5" data-back="1">5 dage – startede i går</button></div></div>`);
   const si=starterInfo(), el=$("#starterStatus");
   if(si){
     const pct=Math.min(100,si.since/si.pk*100);
@@ -1233,7 +1293,7 @@ function splitDough(kind,prepOv,minOv){
 const stageText=st=>st.items.map(i=>i[0]+" "+i[1]).join(" · ")+". "+st.how;
 function stagesHtml(sp){
   if(!sp) return "";
-  return `<h2 style="margin:22px 0 4px">Sådan blander du</h2>${sp.stages.map(st=>`<div class="blk"><h3>${esc(st.t)}</h3>${sheet(st.items)}<p class="mini muted" style="margin-top:6px">${esc(st.how)}</p></div>`).join("")}${sp.res?`<p class="mini muted">${sp.res} g vand holdes tilbage og tilsættes til sidst. Det gør det lettere at få hævemiddel og salt ind i dejen.</p>`:""}`;
+  return `<h2 style="margin:22px 0 4px">Sådan blander du</h2>${sp.stages.map(st=>`<div class="blk"><h3>${esc(st.t)}</h3>${sheet(st.items)}<p class="mini muted" style="margin-top:6px">${esc(st.how)}</p></div>`).join("")}<p class="mini muted">Mål dejen med et termometer efter æltning. I en aktiv plan kan du skrive temperaturen ind, så retter planen hævetiden.</p>${sp.res?`<p class="mini muted">${sp.res} g vand holdes tilbage og tilsættes til sidst. Det gør det lettere at få hævemiddel og salt ind i dejen.</p>`:""}`;
 }
 function prepField(kind){
   const gp=getPrep(kind);
@@ -1273,6 +1333,7 @@ function renderBrod(){
   if(ui.calc==="rcp"){ renderRecipes(); return; }
   if(ui.calc==="bread"){
     c.innerHTML=`<div class="fields">
+      ${presetBar("bread")}
       ${shapeSel("bread","Hævekurv eller form")}
       <div class="two">${stepper("bread.count","Antal brød","stk",1)}${stepper("bread.weight","Dejvægt pr. brød","g",50)}</div>
       <div>${stepper("bread.hyd","Hydrering","%",1)}${hydChips("bread.hyd",[[68,"Let"],[72,"Mellem"],[75,"Klassisk"],[78,"Åben"],[82,"Ekspert"]])}</div>
@@ -1285,6 +1346,7 @@ function renderBrod(){
     </div><h2 style="margin:24px 0 10px">Det skal du bruge</h2><div id="calcOut"></div>`;
   } else {
     c.innerHTML=`<div class="fields">
+      ${presetBar("buns")}
       ${shapeSel("buns","Slags boller")}
       <div class="two">${stepper("buns.count","Antal boller","stk",1)}${stepper("buns.weight","Vægt pr. bolle","g",5)}</div>
       <div>${stepper("buns.hyd","Hydrering","%",1)}${hydChips("buns.hyd",[[62,"Fast"],[66,"Blød"],[70,"Luftig"],[74,"Meget luftig"]])}</div>
@@ -1398,6 +1460,7 @@ function renderPizza(){
   if(ui.pz==="calc"){
     const p=state.pizza, sour=p.yt==="surdej";
     c.innerHTML=`<div class="fields">
+      ${presetBar("pizza")}
       <div class="two">${stepper("pizza.diam","Pizzastørrelse","cm",1)}${sel("pizza.thick","Bund",Object.entries(THICK).map(([k,v])=>[k,v[0]]))}</div>
       <div class="two">${stepper("pizza.count","Antal pizzaer","stk",1)}${stepper("pizza.weight","Kuglevægt","g",5,"Udregnes af størrelse og bund – kan rettes")}</div>
       ${sel("pizza.flour","Mel",Object.entries(FLOURS))}
@@ -1494,7 +1557,8 @@ function renderMel(){
       <ul style="padding-left:20px;margin:8px 0 0">${low.map(i=>{const b=bestOffer(i.key);return `<li><b>${esc(i.name)}</b> – ${kgfmt(i.kg)} kg tilbage${b?`. Bedst: ${esc(b.shop)}, ${kgfmt(b.size)} kg for ${pr(b.price)} kr`:""}</li>`}).join("")}</ul></div>`:
       unknown?`<p class="note">Start med at skrive, hvor meget du har af hver slags. Tryk <b>Ret</b> på et mel. Mel du ikke bruger, kan du fjerne.</p>`:`<p class="ok">Du har nok mel til at bage.</p>`}
     ${sec("pizza","Pizzamel")}${sec("brod","Mel til brød og surdej")}
-    <button class="btn ghost wide" style="margin-top:12px" data-act="invNew">Tilføj mel</button>`;
+    <button class="btn ghost wide" style="margin-top:12px" data-act="invNew">Tilføj mel</button>
+    <div class="field" style="margin-top:18px"><label>Fodringer trækker mel fra lageret</label><div class="seg"><button data-act="feedDed" data-v="1" aria-pressed="${state.feedDeduct!==false}">Til</button><button data-act="feedDed" data-v="0" aria-pressed="${state.feedDeduct===false}">Fra</button></div><small>Når du trykker "Fodret nu" eller sætter flueben ved en fodring i planen, trækkes hvedemelet (og rugmelet ved genoplivning) fra.</small></div>`;
 }
 function updBadge(){ const n=lowItems().length, b=$("#melBadge"); b.hidden=!n; b.textContent=n; }
 function useFlour(){
@@ -1553,13 +1617,14 @@ function planVariants(f){
 function levOptions(f){
   if(f.recipe==="pizza"&&f.leaven!=="surdej") return [{kind:"none"}];
   const feeds=[1,2,5,10].map(r=>({kind:"feed",r})), m=f.levMode||"auto";
+  if(f.starter!=="active"&&neglectDays()>=14&&m!=="cold") return [{kind:"revive"}];
   if(m==="peak") return feeds;
   if(m==="refresh"&&f.starter!=="active") return [{kind:"refresh"}];
   if(m==="cold"&&f.starter!=="active") return [{kind:"cold"}];
   if(m==="ready"&&f.starter==="active") return [{kind:"ready"}];
   return f.starter==="active"?[{kind:"ready"},...feeds]:[{kind:"refresh"},...feeds,{kind:"cold"}];
 }
-const levName=L=>L.kind==="refresh"?"Opfrisk i 2 trin":L.kind==="feed"?"Fodr 1:"+L.r+":"+L.r:L.kind==="cold"?"Surdej direkte fra køl":L.kind==="ready"?"Aktiv surdej":"";
+const levName=L=>L.kind==="revive"?"Genoplivning (2 fodringer)":L.kind==="refresh"?"Opfrisk i 2 trin":L.kind==="feed"?"Fodr 1:"+L.r+":"+L.r:L.kind==="cold"?"Surdej direkte fra køl":L.kind==="ready"?"Aktiv surdej":"";
 function varPen(r,v){ return (r==="bread"&&v==="same")?60:(r==="buns"&&v==="same")?40:(r==="pizza"&&v==="same")?40:(r==="buns"&&v==="morning")?8:0; }
 function layoutCore(tpl,S,R){
   const fi=tpl.findIndex(x=>x.flex), out=[]; let t=S;
@@ -1592,9 +1657,18 @@ function placeLev(f,L,S,earliest){
   if(L.kind==="none") return {steps:[],pen:0};
   if(L.kind==="cold") return {steps:[],pen:35};
   if(L.kind==="ready") return S-earliest<=3*HOUR?{steps:[],pen:0}:null;
+  if(L.kind==="revive"){
+    const wt=waterFor(DDT.feed,false,f.temp,0);
+    for(const r of [2,5,10]){ const pk=peakMin(r,f.temp), a=feedAmounts(f,r);
+    for(const w of [1,1.15,0.9]){ const s2=Math.floor((S-Math.round(pk*w)*MIN)/(5*MIN))*5*MIN; if(!allowedAt(s2,earliest)) continue;
+      for(const h of [12,10,14,9,15]){ const s1=Math.floor((s2-h*HOUR)/(5*MIN))*5*MIN; if(!allowedAt(s1,earliest)) continue;
+        return {steps:[{lev:true,k:"act",t:"Genoplivning 1: fodr surdejen fra køleskabet",x:"Hæld evt. grå væske fra. Behold 20 g, og fodr med 20 g fuldkornsrug + 20 g hvedemel + 40 g vand (ca. "+wt+" °C). Stil den lunt.",melG:20,rugG:20,s:s1,e:s2,d:(s2-s1)/MIN},
+          {lev:true,k:"act",t:"Genoplivning 2: fodr igen",x:"Behold "+a.st+" g, og fodr 1:"+r+":"+r+": "+a.w+" g vand (ca. "+wt+" °C) + "+a.m+" g hvedemel. Den topper ca. kl. "+hm(s2+pk*MIN)+".",melG:a.m,s:s2,e:S,d:(S-s2)/MIN}],pen:10+(r-2)*1.5+Math.abs(w-1)*20+Math.abs(h-12)}; } } }
+    return null;
+  }
   if(L.kind==="feed"){
     const pk=peakMin(L.r,f.temp);
-    for(const w of [1,1.15,0.9,1.3]){ const t=Math.floor((S-Math.round(pk*w)*MIN)/(5*MIN))*5*MIN; if(allowedAt(t,earliest)){ const st=levainStep(Object.assign({},f,{ratio:L.r})); const pkAt=t+pk*MIN; return {steps:[Object.assign({},st,{t:f.starter==="active"?"Fodr surdejen":"Fodr surdejen fra køleskabet",x:(f.starter==="active"?"":"Tag surdejen ud af køleskabet. ")+(()=>{ const a=feedAmounts(f,L.r); return "Fodr 1:"+L.r+":"+L.r+": "+a.st+" g surdej + "+a.w+" g vand (ca. "+a.wt+" °C) + "+a.m+" g "+a.mel+". Giver ca. "+a.tot+" g. Stil den lunt."; })()+" Den topper ca. kl. "+hm(pkAt)+" – "+(Math.abs(pkAt-S)<=20*MIN?"lige når dejen skal blandes.":"og er klar, når dejen skal blandes."),s:t,e:S,d:(S-t)/MIN})],pen:14+Math.abs(w-1)*20}; } }
+    for(const w of [1,1.15,0.9,1.3]){ const t=Math.floor((S-Math.round(pk*w)*MIN)/(5*MIN))*5*MIN; if(allowedAt(t,earliest)){ const st=levainStep(Object.assign({},f,{ratio:L.r})); const pkAt=t+pk*MIN; return {steps:[Object.assign({},st,{melG:feedAmounts(f,L.r).m,t:f.starter==="active"?"Fodr surdejen":"Fodr surdejen fra køleskabet",x:(f.starter==="active"?"":"Tag surdejen ud af køleskabet. ")+(()=>{ const a=feedAmounts(f,L.r); return "Fodr 1:"+L.r+":"+L.r+": "+a.st+" g surdej + "+a.w+" g vand (ca. "+a.wt+" °C) + "+a.m+" g "+a.mel+". Giver ca. "+a.tot+" g. Stil den lunt."; })()+" Den topper ca. kl. "+hm(pkAt)+" – "+(Math.abs(pkAt-S)<=20*MIN?"lige når dejen skal blandes.":"og er klar, når dejen skal blandes."),s:t,e:S,d:(S-t)/MIN})],pen:14+Math.abs(w-1)*20}; } }
     return null;
   }
   const rc=refreshCalc(f.needG>0?f.needG:(levNeed(f.recipe)||210),f.temp), sc=F(f.temp)/F(20.5), rs=refreshSteps(f);
@@ -1680,7 +1754,7 @@ function renderPlan(){
     const p=state.plan;
     $("#planLede").textContent=TEMPLATES[p.recipe].name+" · "+(TEMPLATES[p.recipe].variants[p.variant]||"")+(p.lev&&levName(p.lev)?" · "+levName(p.lev):"")+" · "+p.temp+" °C";
     b.innerHTML=`<div class="now"><span class="kind-tag"><i style="background:var(--accent)"></i>${esc(planSummary(p))}</span>
-        <div class="what">Klar ${dayLabel(p.ready)} kl. ${hm(p.ready)}</div>${actionsHtml(p,true)}</div>
+        <div class="what">Klar ${dayLabel(p.ready)} kl. ${hm(p.ready)}</div>${doughTempBox(p)}${actionsHtml(p,true)}</div>
       <details style="margin-top:14px"><summary>Hele tidslinjen med detaljer</summary><div class="dbody">${timeline(p,true)}</div></details>
       <div class="row" style="margin-top:12px"><button class="btn quiet" data-act="shift" data-min="30">Udskyd resten 30 min</button><button class="btn quiet" data-act="shift" data-min="-30">Ryk 30 min frem</button></div>
       <div class="row" style="margin-top:10px"><button class="btn" data-act="finishPlan">Afslut og gem i loggen</button><button class="btn ghost" data-act="cancelPlan">Slet planen</button></div>`;
@@ -1736,6 +1810,7 @@ function planPreview(){
   if(lr){ const ls=c.steps.filter(x=>x.lev), dough=c.steps.find(x=>!x.lev), L=c.lev; let m="";
     if(L.kind==="feed"&&ls[0]){ const a=feedAmounts(f,L.r); m=`<b>Fodr 1:${L.r}:${L.r}</b> ${dayLabel(ls[0].s)} kl. <b>${hm(ls[0].s)}</b><div class="sheet num" style="margin:8px 0"><div class="line"><span>Surdej fra køleskabet</span><b>${a.st} g</b></div><div class="line"><span>Vand, ca. ${a.wt} °C</span><b>${a.w} g</b></div><div class="line"><span>${a.mel[0].toUpperCase()+a.mel.slice(1)}</span><b>${a.m} g</b></div><div class="line total"><span>Du får ca.</span><b>${a.tot} g</b></div></div>`; m+=`Topper ca. kl. ${hm(ls[0].s+peakMin(L.r,f.temp)*MIN)} – dejen blandes ${dayLabel(dough.s)} kl. ${hm(dough.s)}`; }
     else if(L.kind==="refresh"&&ls.length===2){ const rc=refreshCalc(f.needG>0?f.needG:(levNeed(f.recipe)||210),f.temp), mel=f.recipe==="rye"?"rugmel":"hvedemel", wt=waterFor(DDT.feed,false,f.temp,0); m=`<b>Trin 1 (1:3:3)</b> ${dayLabel(ls[0].s)} kl. <b>${hm(ls[0].s)}</b><div class="sheet num" style="margin:8px 0"><div class="line"><span>Surdej fra køleskabet</span><b>${rc.st} g</b></div><div class="line"><span>Vand, ca. ${wt} °C</span><b>${rc.a1} g</b></div><div class="line"><span>${mel[0].toUpperCase()+mel.slice(1)}</span><b>${rc.a1} g</b></div></div><b>Trin 2 (1:1:1)</b> ${dayLabel(ls[1].s)} kl. <b>${hm(ls[1].s)}</b><div class="sheet num" style="margin:8px 0"><div class="line"><span>Vand, ca. ${wt} °C</span><b>${rc.a2} g</b></div><div class="line"><span>${mel[0].toUpperCase()+mel.slice(1)}</span><b>${rc.a2} g</b></div><div class="line total"><span>Du får ca.</span><b>${rc.tot} g</b></div></div>Klar til dejen ${dayLabel(dough.s)} kl. ${hm(dough.s)}`; }
+    else if(L.kind==="revive"&&ls.length===2) m=`<b>Surdejen har ikke været fodret i ${Math.floor(neglectDays())} dage</b>, så planen giver den to fodringer:<br><b>1.</b> ${dayLabel(ls[0].s)} kl. <b>${hm(ls[0].s)}</b>: ${esc(ls[0].x)}<br><b>2.</b> ${dayLabel(ls[1].s)} kl. <b>${hm(ls[1].s)}</b>: ${esc(ls[1].x)}`;
     else if(L.kind==="cold") m=`Surdejen tages <b>direkte fra køleskabet</b> ${dayLabel(dough.s)} kl. <b>${hm(dough.s)}</b>`;
     else if(L.kind==="ready") m=`Brug den aktive surdej ${dayLabel(dough.s)} kl. <b>${hm(dough.s)}</b>`;
     lr.innerHTML=m?`<div class="ok" style="margin-top:8px"><span class="mini muted">Planen har valgt:</span><br>${m}</div>`:""; }
@@ -1900,7 +1975,15 @@ const A={
   remNotif(el){ const on=el.dataset.v==="1";
     if(!on){ state.remind=Object.assign(remCfg(),{notify:false}); save(); remOut(); return; }
     Notification.requestPermission().then(p=>{ if(p==="granted"){ state.remind=Object.assign(remCfg(),{notify:true}); save(); remOut(); toast("Notifikationer slået til"); remNotify(); } else { toast("Notifikationer er ikke tilladt"); remOut(); } }); },
-  logFeed(){ state.feeds.push({t:Date.now(),ratio:state.feed.ratio,temp:state.feed.temp}); if(state.feeds.length>60) state.feeds=state.feeds.slice(-60); save(); toast("Fodring gemt"); renderAll(); },
+  logFeed(){ state.feeds.push({t:Date.now(),ratio:state.feed.ratio,temp:state.feed.temp}); if(state.feeds.length>60) state.feeds=state.feeds.slice(-60);
+    const r=state.feed.ratio, st=Math.ceil(state.feed.need*1.1/(1+2*r)), m=deductMel(st*r,"hvedemel"); save(); toast("Fodring gemt"+m); renderAll(); },
+  feedDed(el){ state.feedDeduct=el.dataset.v==="1"; save(); renderMel(); },
+  presetUse(el){ const p=(state.presets||[]).find(x=>x.id===el.dataset.id); if(!p) return; Object.assign(state[p.kind],p.data); if(p.mixer) state.mixer=p.mixer; save(); p.kind==="pizza"?renderPizza():(ui.calc=p.kind,renderBrod()); toast(p.name+" er valgt"); },
+  presetSave(el){ const k=el.dataset.kind; openModal(`<h2>Gem som min opskrift</h2><p class="muted">Gemmer alle indstillinger i beregneren${famag()?" og at du ælter med Famag":""}.</p><div class="field" style="margin-top:12px"><label for="presetName">Navn</label><input id="presetName" class="plain" placeholder="${k==="buns"?"Fx Søndagsboller":k==="bread"?"Fx Mit landbrød":"Fx Fredagspizza"}"></div><div class="row" style="margin-top:14px"><button class="btn" data-act="presetSaveYes" data-kind="${k}">Gem</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>`); },
+  presetSaveYes(el){ const k=el.dataset.kind, name=($("#presetName").value||"").trim(); if(!name){ toast("Giv den et navn"); return; } const data={}; PRESET_KEYS[k].forEach(x=>data[x]=state[k][x]); state.presets=state.presets||[]; state.presets.push({id:"p-"+Date.now(),kind:k,name,mixer:state.mixer,data}); save(); closeModal(); k==="pizza"?renderPizza():renderBrod(); toast(name+" er gemt"); },
+  presetUpdate(el){ state.presets=(state.presets||[]).filter(x=>x.id!==el.dataset.id); save(); ui.tab==="pizza"?renderPizza():renderBrod(); toast("Slettet"); },
+  doughSet(){ const v=parseFloat(($("#doughT").value||"").replace(",",".")); if(!(v>5&&v<45)){ toast("Skriv dejens temperatur i °C"); return; } applyDoughT(state.plan,v); save(); renderAll(); toast(state.plan.doughAdj?"Hævetiden er rettet "+(state.plan.doughAdj>0?"+":"−")+dur(Math.abs(state.plan.doughAdj)):"Temperaturen er perfekt"); },
+  doughClear(){ const p=state.plan; if(p.doughAdj){ applyDoughT(p,p.temp*2-p.temp); } const bi=bulkIndex(p); if(bi>=0&&p.steps[bi].baseD){ const b=p.steps[bi], delta=(b.baseD-Math.round((b.e-b.s)/MIN))*MIN; if(delta){ b.e+=delta; const nx=p.steps[bi+1]; if(nx&&nx.flex) nx.s+=delta; else { p.steps.forEach((x,j)=>{ if(j>bi){ x.s+=delta; x.e+=delta; if(x.subs) x.subs.forEach(sb=>sb.at+=delta);} }); p.ready+=delta; } } } p.doughT=null; p.doughAdj=0; save(); renderAll(); },
   delFeed(el){ state.feeds=state.feeds.filter(f=>f.t!=+el.dataset.t); save(); renderAll(); },
   presetBuns(){
     const h=new Date().getHours();
@@ -1948,7 +2031,9 @@ const A={
     const c=(ui.planRes||[])[ui.pick||0]; if(!c){ toast("Ingen plan at starte"); return; }
     const p=toPlan(c,ui.form); p.done={}; p.created=Date.now(); state.plan=p; save(); toast("Planen er startet"); renderAll(); window.scrollTo({top:0});
   },
-  toggleStep(el){ const i=+el.dataset.i, p=state.plan; if(!p) return; p.done=p.done||{}; p.done[i]=!p.done[i]; save(); renderAll(); },
+  toggleStep(el){ const i=+el.dataset.i, p=state.plan; if(!p) return; p.done=p.done||{}; p.done[i]=!p.done[i]; const st=p.steps[i];
+    if(st&&st.lev&&p.done[i]&&!st.deducted){ st.deducted=true; let m=deductMel(st.melG,"hvedemel")+deductMel(st.rugG,"rugmel"); state.feeds.push({t:Date.now(),ratio:2,temp:p.temp}); if(m) toast("Fodring logget"+m); }
+    save(); renderAll(); },
   shift(el){
     const p=state.plan, d=+el.dataset.min*MIN; const first=p.steps.findIndex((s,i)=>!p.done[i]); if(first<0) return;
     p.steps.forEach((s,i)=>{ if(i>=first){ s.s+=d; s.e+=d; if(s.subs) s.subs.forEach(x=>x.at+=d); } }); p.ready+=d; save(); renderAll(); const bad=actionTimes(p.steps,p.ready).filter((a,ix)=>!a.end&&!(p.done&&p.done[a.i])&&inQuiet(a.t)).length; toast(bad?"OBS: "+bad+" handling"+(bad>1?"er":"")+" falder nu i dine rolige timer":(d>0?"Resten er udskudt 30 min":"Resten er rykket 30 min frem"));
@@ -2048,6 +2133,7 @@ function suggestYeast(){
   else { const fr=YEAST_SUGGEST.frisk[p.method]; p.yeast=p.yt==="tor"?Math.round(fr/3*1000)/1000:fr; }
 }
 window.addEventListener("hashchange",route);
+seedPresets();
 route();
 setInterval(()=>{
   tick();
