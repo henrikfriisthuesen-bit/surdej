@@ -58,6 +58,9 @@ main *{min-width:0}
 input[type="datetime-local"],input[type="time"]{-webkit-appearance:none;appearance:none;max-width:100%;display:block}
 .view{display:none}
 .view.on{display:block}
+.sdp{display:none}
+.sdp.on{display:block}
+.sdp > section:first-child{margin-top:18px}
 section{margin:26px 0}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:8px 0 18px}
 .lede{color:var(--muted);margin-top:6px;max-width:34em}
@@ -96,7 +99,7 @@ nav.tabs a[aria-current="page"] svg{color:var(--accent)}
 .quick button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;min-height:88px}
 .quick button strong{font-family:var(--head);font-size:17px}
 .quick button span{font-size:14px;color:var(--muted);line-height:1.3}
-.quick .hero{grid-column:1/-1;background:var(--ink);color:var(--bg);border-color:var(--ink);padding:18px}
+.quick .hero{grid-column:1/-1;background:var(--accent);color:var(--accent-ink);border-color:var(--accent);padding:18px}
 .quick .hero span{color:inherit;opacity:.78}
 .quick .hero strong{font-size:21px}
 
@@ -249,7 +252,7 @@ hr{border:0;border-top:1px solid var(--line);margin:22px 0}
     <div class="list" style="margin-top:10px">
       <button data-act="timerSheet"><span class="grow"><strong>Timer</strong><br><small>Til stræk og fold, bagning og hvile</small></span><span class="chev">›</span></button>
       <button data-act="waterSheet"><span class="grow"><strong>Vandtemperatur</strong><br><small>Ram den perfekte dejtemperatur</small></span><span class="chev">›</span></button>
-      <button data-act="go" data-to="surdej" data-open="fejl"><span class="grow"><strong>Fejlfinding</strong><br><small>Fladt brød, tæt krumme, sur lugt</small></span><span class="chev">›</span></button>
+      <button data-act="go" data-to="surdej" data-sd="viden" data-open="fejl"><span class="grow"><strong>Fejlfinding</strong><br><small>Fladt brød, tæt krumme, sur lugt</small></span><span class="chev">›</span></button>
       <button data-act="backup"><span class="grow"><strong>Sikkerhedskopi</strong><br><small>Gem eller hent dine data som fil</small></span><span class="chev">›</span></button>
       <button data-act="wake"><span class="grow"><strong>Hold skærmen tændt</strong><br><small id="wakeTxt">Praktisk med mel på fingrene</small></span><span class="chev" id="wakeState">Fra</span></button>
     </div>
@@ -259,11 +262,23 @@ hr{border:0;border-top:1px solid var(--line);margin:22px 0}
 
 <!-- SURDEJ -->
 <div class="view" id="v-surdej">
-  <div class="top"><div><h1>Surdejen</h1><p class="lede">Hold styr på fodringer, og se hvornår den topper.</p></div></div>
-  <div id="nsSec"></div>
-  <div id="starterStatus"></div>
+  <div class="top"><div><h1>Surdejen</h1></div></div>
+  <div class="seg" id="sdSeg">
+    <button data-act="sdMode" data-m="status">Status</button>
+    <button data-act="sdMode" data-m="fodr">Fodring</button>
+    <button data-act="sdMode" data-m="ny">Ny surdej</button>
+    <button data-act="sdMode" data-m="viden">Viden</button>
+  </div>
+  <div class="sdp" data-p="status" style="margin-top:18px">
+    <div id="reviveSec"></div>
+    <div id="starterStatus"></div>
+    <div id="nsMini"></div>
+    <section id="feedLog"></section>
+    <section id="remindSec"></section>
+  </div>
+  <div class="sdp" data-p="fodr" style="margin-top:4px">
   <section>
-    <h2>Fodringsberegner</h2>
+    <h2>Fodr nu</h2>
     <p class="muted">Hvor meget aktiv surdej skal du bruge?</p>
     <div class="fields" style="margin-top:12px">
       <div class="two">
@@ -274,8 +289,12 @@ hr{border:0;border-top:1px solid var(--line);margin:22px 0}
     </div>
     <div id="feedOut" style="margin-top:14px"></div>
   </section>
-  <section id="remindSec"></section>
-  <section id="refreshSec"></section>
+    <section id="refreshSec"></section>
+  </div>
+  <div class="sdp" data-p="ny" style="margin-top:18px">
+    <div id="nsSec"></div>
+  </div>
+  <div class="sdp" data-p="viden" style="margin-top:4px">
   <section>
     <h2>Den optimale surdej</h2>
     <div class="note" style="margin-top:10px">
@@ -304,16 +323,17 @@ hr{border:0;border-top:1px solid var(--line);margin:22px 0}
     </div></details>
     <details id="fejl"><summary>Fejlfinding</summary><div class="dbody" id="troubles"></div></details>
   </section>
-  <section id="feedLog"></section>
+  </div>
 </div>
+
 
 <!-- BRØD -->
 <div class="view" id="v-brod">
-  <div class="top"><div><h1>Brød og boller</h1><p class="lede">Opskrifter og beregner. Alt regnes i bagerprocenter ud fra melmængden.</p></div></div>
+  <div class="top"><div><h1>Brød og boller</h1><p class="lede">Opskrifter og beregner til brød og boller.</p></div></div>
   <div class="seg" id="brodSeg">
     <button data-act="brodMode" data-m="rcp">Opskrifter</button>
-    <button data-act="brodMode" data-m="bread">Beregn brød</button>
-    <button data-act="brodMode" data-m="buns">Beregn boller</button>
+    <button data-act="brodMode" data-m="bread">Brød</button>
+    <button data-act="brodMode" data-m="buns">Boller</button>
   </div>
   <div id="brodBody" style="margin-top:18px"></div>
 </div>
@@ -623,7 +643,7 @@ async function pushRemote(){ if(!dbDoc) return; try{ await dbDoc.set(JSON.parse(
 })();
 
 /* ui-only */
-const ui = { tab:"hjem", calc:"rcp", recipe:null, mult:1, form:null, pz:"styles", pstyle:null, pcount:4, invOpen:-1 };
+const ui = { sd:"status", tab:"hjem", calc:"rcp", recipe:null, mult:1, form:null, pz:"styles", pstyle:null, pcount:4, invOpen:-1 };
 
 /* ---------- recipes ---------- */
 const RECIPES = [
@@ -929,6 +949,15 @@ function starterInfo(){
 
 /* ---------- mine opskrifter ---------- */
 const PRESET_KEYS={bread:["count","weight","hyd","lev","salt","whole","wholeType","maltType","malt","prep","prepMin"],buns:["count","weight","hyd","lev","salt","coarse","coarseType","maltType","malt","prep","prepMin"],pizza:["diam","thick","count","weight","hyd","salt","sugar","yt","yeast","method","pf","pfPct","flour","prep","prepMin"]};
+function advSummary(kind){
+  const b=state[kind], gp=getPrep(kind), pr={autolyse:"autolyse",fermentolyse:"fermentolyse",none:"ingen hvile"}[gp.prep];
+  const mix=famag()?(famagSmall(kind)?"hånd (for lidt til Famag)":"Famag"):"hånd";
+  if(kind==="pizza"){ const pf=b.yt!=="surdej"&&b.pf!=="direkte"?b.pf:""; return [b.yt==="surdej"?"surdej "+b.yeast+" %":(b.yt==="tor"?"tørgær ":"gær ")+String(b.yeast).replace(".",",")+" %",pf,"salt "+String(b.salt).replace(".",",")+" %",mix,pf?"":pr].filter(Boolean).join(" · "); }
+  return ["surdej "+b.lev+" %","salt "+String(b.salt).replace(".",",")+" %",b.maltType!=="none"?"maltmel":"",mix,pr].filter(Boolean).join(" · ");
+}
+function advBox(kind,inner){
+  return `<details class="adv" data-adv="${kind}"${(ui.adv||{})[kind]?" open":""} style="margin:0"><summary><span>Flere indstillinger<br><small style="font-family:var(--body);font-weight:400;font-size:14px;color:var(--muted)">${esc(advSummary(kind))}</small></span></summary><div class="dbody fields">${inner}</div></details>`;
+}
 function presetsFor(kind){ return (state.presets||[]).filter(p=>p.kind===kind); }
 function presetMatch(p){ const b=state[p.kind]; return PRESET_KEYS[p.kind].every(k=>p.data[k]==null||String(b[k])===String(p.data[k]))&&(!p.mixer||p.mixer===state.mixer); }
 function presetBar(kind){
@@ -1025,7 +1054,7 @@ const canNotify=()=>!inFrame&&"Notification" in window&&"serviceWorker" in navig
 function remindHtml(){
   const r=remCfg(), q=quietCfg();
   const qWarn=t=>{ const [h,m]=t.split(":").map(Number); return inQuiet(new Date(2026,0,5,h,m).getTime()); };
-  let h=`<h2>Påmindelse om fodring</h2><p class="muted">Valgfrit. Appen holder øje med, hvornår surdejen skal fodres, ud fra hvor den står og din sidste fodring.</p>
+  let h=`<p class="muted" style="margin-top:0">Valgfrit. Appen holder øje med, hvornår surdejen skal fodres, ud fra hvor den står og din sidste fodring.</p>
     <div class="seg" style="margin-top:10px"><button data-act="remSet" data-k="on" data-v="0" aria-pressed="${!r.on}">Fra</button><button data-act="remSet" data-k="on" data-v="1" aria-pressed="${r.on}">Til</button></div>`;
   if(!r.on) return h;
   h+=`<div class="fields" style="margin-top:14px">
@@ -1046,7 +1075,7 @@ function remindHtml(){
     :`<p class="mini muted" style="margin-top:10px">Notifikationer direkte fra appen virker kun i den installerede app fra GitHub – her bruger du kalenderen.</p>`}`;
   return h;
 }
-function remOut(){ const el=$("#remindSec"); if(el) el.innerHTML=remindHtml(); }
+function remOut(){ const el=$("#remindSec"); if(!el) return; const was=$("#remDet"), open=was?was.open:false; el.innerHTML=`<details id="remDet"${open?" open":""}><summary>Påmindelse om fodring</summary><div class="dbody">${remindHtml()}</div></details>`; }
 function remNotify(){
   const r=remCfg(); if(!r.on||!r.notify||!canNotify()||Notification.permission!=="granted") return;
   const due=nextDue(); if(!due||due>Date.now()||(state.remind&&state.remind.lastNote===due)) return;
@@ -1061,7 +1090,7 @@ function renderHome(){
   $("#greet").textContent = h<5?"God nat":h<10?"God morgen":h<17?"God dag":"God aften";
   const si=starterInfo();
   $("#greetSub").textContent = si ? "Surdejen: "+si.status.toLowerCase()+"." : "Log din første fodring under Surdej, så holder appen øje med den.";
-  $("#homeStarter").innerHTML=remCard()+nsCard(false);
+  $("#homeStarter").innerHTML=(remCfg().on&&nextDue()-Date.now()<18*HOUR?remCard():"")+nsCard(false);
   const p=state.plan, box=$("#homeNow");
   if(p){
     const i=p.steps.findIndex((s,k)=>!(p.done&&p.done[k]));
@@ -1089,13 +1118,10 @@ function renderHome(){
     }
   } else box.innerHTML="";
   const q=[];
-  if(!p) q.push(`<button class="hero" data-act="presetBuns"><strong>Boller til i morgen tidlig</strong><span>Kommet hjem i eftermiddag? Få en plan der starter nu.</span></button>`);
+  if(!p) q.push(`<button class="hero" data-act="go" data-to="plan"><strong>Planlæg bagning</strong><span>Sig hvornår det skal være klar – appen klarer resten.</span></button>`);
   q.push(`<button data-act="logFeed"><strong>Fodret nu</strong><span>Log fodring 1:${state.feed.ratio}:${state.feed.ratio}</span></button>`);
-  q.push(`<button data-act="go" data-to="plan"><strong>${p?"Se planen":"Planlæg"}</strong><span>${p?"Tidslinje og tjekliste":"Klar til et bestemt tidspunkt"}</span></button>`);
-  q.push(`<button data-act="go" data-to="pizza"><strong>Pizza</strong><span>Napolitansk, poolish, biga, NY</span></button>`);
-  q.push(`<button data-act="calcGo" data-m="bread"><strong>Beregn brød</strong><span>Antal, vægt, hydrering</span></button>`);
-  q.push(`<button data-act="calcGo" data-m="buns"><strong>Beregn boller</strong><span>Antal og størrelse</span></button>`);
-  q.push(`<button data-act="calcGo" data-m="rcp"><strong>Opskrifter</strong><span>Brød, rugbrød og boller</span></button>`);
+  if(p) q.push(`<button data-act="go" data-to="plan"><strong>Se planen</strong><span>Dine handlinger</span></button>`);
+  (state.presets||[]).slice(0,3).forEach(pr=>q.push(`<button data-act="presetUse" data-id="${pr.id}"><strong>${esc(pr.name)}</strong><span>Åbn i beregneren</span></button>`));
   const lw=lowItems();
   if(lw.length) q.unshift(`<button data-act="go" data-to="mel" style="grid-column:1/-1;border-color:var(--oven)"><strong>Mel skal købes</strong><span>${lw.map(i=>esc(i.name.split(" (")[0])).join(", ")} – se bedste priser</span></button>`);
   $("#quick").innerHTML=q.join("");
@@ -1123,7 +1149,7 @@ function nsCard(full){
     ${full?`<div class="row" style="margin-top:12px"><button class="btn small quiet" data-act="nsShift" data-d="1">Ryk en dag tilbage</button><button class="btn small quiet" data-act="nsShift" data-d="-1">Spring en dag frem</button><button class="btn small ghost" data-act="nsStop">Stop guiden</button>${day<=3&&n.plan!=="6"?`<button class="btn small quiet" data-act="nsPlan" data-v="${n.plan==="5"?"7":"5"}">Skift til ${n.plan==="5"?"7 dage":"5 dage"}</button>`:""}</div>
       ${n.plan==="6"?`<div class="field" style="margin-top:14px"><label>Hydrering</label><div class="seg">${[[0,"Som kortet","≈150 %"],[125,"125 %","Lidt fastere"],[100,"100 %","Klassisk"],[80,"80 %","Fast"]].map(([v,l,sub])=>`<button data-act="nsHyd" data-v="${v}" aria-pressed="${(n.hyd||0)===v}">${l}<small>${sub}</small></button>`).join("")}</div><small>Mindre vand giver en tykkere surdej, hvor boblerne og hævningen er meget nemmere at se. Melmængderne er de samme – kun vandet ændres.</small></div>`:""}
       <div class="field" style="margin-top:14px"><label for="jarW">Mit glas vejer tomt</label><div class="two" style="align-items:center"><input id="jarW" class="plain" inputmode="numeric" placeholder="fx 320" value="${state.jarW||""}"><small style="margin:0">Så viser appen, hvad vægten skal vise med glas, når du har kasseret.</small></div></div>
-      <details style="margin-top:12px"><summary>Hele forløbet</summary><div class="dbody">${LST.map((x,i)=>`<p style="${i+1<day?"opacity:.55":""}"><b>${esc(x.t)}${i+1===day?" · i dag":""}</b><br>${esc(x.tasks.map(jarTxt).join(" ").replace(/\{W\}/g,W))}</p>`).join("")}</div></details>`:`<a class="btn small ghost" href="#surdej" style="margin-top:10px">Hele forløbet</a>`}
+      <details style="margin-top:12px"><summary>Hele forløbet</summary><div class="dbody">${LST.map((x,i)=>`<p style="${i+1<day?"opacity:.55":""}"><b>${esc(x.t)}${i+1===day?" · i dag":""}</b><br>${esc(x.tasks.map(jarTxt).join(" ").replace(/\{W\}/g,W))}</p>`).join("")}</div></details>`:`<button class="btn small ghost" style="margin-top:10px" data-act="go" data-to="surdej" data-sd="ny">Hele forløbet</button>`}
   </div>`;
 }
 function nsTomorrow(n,day,N,LST,W,D){
@@ -1133,14 +1159,18 @@ function nsTomorrow(n,day,N,LST,W,D){
   return `<div class="${morning?"warn":"note"}" style="margin-top:12px"><b>${morning?"⏰ I morgen tidlig":"I morgen"} · ${esc(nx.t)}</b>${D.test?"<br><span class=\"mini\">Hvis den ikke er klar i dag:</span>":""}<br>${esc(first)}${nx.tasks.length>1?`<br><span class="mini muted">+ ${nx.tasks.length-1} opgave${nx.tasks.length>2?"r":""} mere i løbet af dagen</span>`:""}${morning?`<br><span class="mini">Starter om morgenen – sæt evt. en alarm, og sørg for at have mel nok.</span>`:""}</div>`;
 }
 function renderStarter(){
+  $$("#sdSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===ui.sd));
+  $$("#v-surdej .sdp").forEach(d=>d.classList.toggle("on",d.dataset.p===ui.sd));
+  $$("#sdSeg button")[2].innerHTML=state.ns&&!state.ns.finished?"Ny surdej<small>dag "+nsDay()+"</small>":"Ny surdej";
   $("#refreshSec").innerHTML=refreshHtml(); remOut();
-
-  $("#nsSec").innerHTML = reviveHtml() + (state.ns ? nsCard(true) : `<div class="note" style="margin-bottom:16px"><strong>Ny surdej fra bunden?</strong><p>Appen guider dig dag for dag – med mængder, vandtemperatur og hvad du kan forvente. Dagens opgaver vises på forsiden.</p>
+  $("#reviveSec").innerHTML=reviveHtml();
+  $("#nsMini").innerHTML=state.ns&&!state.ns.finished?`<button class="list" style="display:block;width:100%;text-align:left;margin:16px 0 0;padding:0" data-act="sdMode" data-m="ny"><div style="padding:14px 16px;border:0"><span class="grow"><strong>Ny surdej · dag ${nsDay()}</strong><br><small>${esc((nsList()[nsDay()-1]||{t:"Ekstra dag"}).t)} – se dagens opgaver</small></span></div></button>`:"";
+  $("#nsSec").innerHTML = (state.ns ? nsCard(true) : `<div class="note" style="margin-bottom:16px"><strong>Ny surdej fra bunden?</strong><p>Appen guider dig dag for dag – med mængder, vandtemperatur og hvad du kan forvente. Dagens opgaver vises på forsiden.</p>
   <p class="mini"><b>7 dage:</b> Den sikre vej ved almindelig stuetemperatur.<br><b>5 dage:</b> Kræver 26–28 °C, fuldkornsrug og to fodringer om dagen fra dag 3. Den lykkes ofte, men ikke altid – bliver den ikke klar, giver guiden dig bare ekstra dage.</p>
   <div class="row" style="margin-top:10px"><button class="btn" data-act="nsStart" data-plan="7" data-back="0">Start 7 dage</button><button class="btn" data-act="nsStart" data-plan="5" data-back="0">Start 5 dage</button></div>
   <p class="mini" style="margin-top:12px"><b>Opskriftskortet, 6 dage:</b> Din egen opskrift med rug og hvede ved 20–21 °C, to fodringer dag 5–6 og flydetest.</p>
   <div class="row" style="margin-top:8px"><button class="btn quiet" data-act="nsStart" data-plan="6" data-back="0">Start opskriftskortet</button><button class="btn small quiet" data-act="nsStart" data-plan="6" data-back="1">Kortet – startede i går</button></div>
-  <div class="row" style="margin-top:8px"><button class="btn small quiet" data-act="nsStart" data-plan="7" data-back="1">7 dage – startede i går</button><button class="btn small quiet" data-act="nsStart" data-plan="5" data-back="1">5 dage – startede i går</button></div></div>`);
+  <div class="row" style="margin-top:8px"><button class="btn small quiet" data-act="nsStart" data-plan="7" data-back="1">7 dage – startede i går</button><button class="btn small quiet" data-act="nsStart" data-plan="5" data-back="1">5 dage – startede i går</button></div></div>`)+(state.ns&&state.ns.finished?`<p class="muted" style="margin-top:12px">Vil du starte en ny surdej igen, så tryk Skjul ovenfor.</p>`:"");
   const si=starterInfo(), el=$("#starterStatus");
   if(si){
     const pct=Math.min(100,si.since/si.pk*100);
@@ -1148,6 +1178,7 @@ function renderStarter(){
       <div class="what">${esc(si.status)}</div>
       <div class="bar"><b style="width:${pct}%;background:${si.ready?"var(--accent)":"var(--leaven)"}"></b></div>
       <p class="muted mini">${dur(si.since)} siden. Forventet top efter ca. ${dur(si.pk)}.</p>
+      ${remCfg().on?(()=>{ const due=nextDue(), over=due<=Date.now(); return `<p class="mini" style="margin-top:6px;${over?"color:var(--oven);font-weight:700":""}">${over?"⏰ Skal fodres – det skulle være sket ":"Påmindelse: næste fodring "}${dayLabel(due)} kl. ${hm(due)}</p>`; })():`<p class="mini muted" style="margin-top:6px">Påmindelse er slået fra – slå den til længere nede.</p>`}
       <div class="row" style="margin-top:10px"><button class="btn" data-act="logFeed">Jeg har fodret nu</button></div></div>`;
   } else {
     el.innerHTML=`<div class="now"><div class="what" style="margin-top:0">Ingen fodringer endnu</div><p class="muted">Tryk når du fodrer, så beregner appen hvornår surdejen topper ved din køkkentemperatur.</p><div class="row" style="margin-top:10px"><button class="btn" data-act="logFeed">Jeg har fodret nu</button></div></div>`;
@@ -1168,7 +1199,8 @@ function feedOut(){
     <div class="line"><span>Mel</span><b>${s*ratio} g</b></div>
     <div class="line"><span>Vand, ca. ${waterFor(DDT.feed,false,temp,0)} °C</span><b>${s*ratio} g</b></div>
     <div class="line total"><span>I alt (inkl. lidt ekstra)</span><b>${s*(1+2*ratio)} g</b></div></div>
-    <p class="ok">Topper om ca. <b>${dur(pk)}</b> ved ${temp} °C – fodrer du nu, er den klar omkring kl. <b>${hm(Date.now()+pk*MIN)}</b>.</p>`;
+    <p class="ok">Topper om ca. <b>${dur(pk)}</b> ved ${temp} °C – fodrer du nu, er den klar omkring kl. <b>${hm(Date.now()+pk*MIN)}</b>.</p>
+    <button class="btn wide" style="margin-top:10px" data-act="logFeed">Jeg har fodret nu</button>`;
 }
 
 const TROUBLES=[
@@ -1337,12 +1369,8 @@ function renderBrod(){
       ${shapeSel("bread","Hævekurv eller form")}
       <div class="two">${stepper("bread.count","Antal brød","stk",1)}${stepper("bread.weight","Dejvægt pr. brød","g",50)}</div>
       <div>${stepper("bread.hyd","Hydrering","%",1)}${hydChips("bread.hyd",[[68,"Let"],[72,"Mellem"],[75,"Klassisk"],[78,"Åben"],[82,"Ekspert"]])}</div>
-      <div class="two">${stepper("bread.lev","Surdej","%",1)}${stepper("bread.salt","Salt","%",0.1)}</div>
-      ${stepper("bread.whole","Groft mel af melmængden","%",5)}
-      ${sel("bread.wholeType","Slags groft mel",[["fuldkornshvede","Fuldkornshvedemel"],["fuldkornsspelt","Fuldkornsspelt"],["rugmel","Fuldkornsrugmel"],["ølandshvede","Ølandshvede"]])}
-      ${maltField("bread")}
-      ${mixerField("bread")}
-      ${prepField("bread")}
+      <div class="two">${stepper("bread.whole","Groft mel","%",5)}${sel("bread.wholeType","Slags",[["fuldkornshvede","Fuldkornshvede"],["fuldkornsspelt","Fuldkornsspelt"],["rugmel","Fuldkornsrug"],["ølandshvede","Ølandshvede"]])}</div>
+      ${advBox("bread",`<div class="two">${stepper("bread.lev","Surdej","%",1)}${stepper("bread.salt","Salt","%",0.1)}</div>${maltField("bread")}${mixerField("bread")}${prepField("bread")}`)}
     </div><h2 style="margin:24px 0 10px">Det skal du bruge</h2><div id="calcOut"></div>`;
   } else {
     c.innerHTML=`<div class="fields">
@@ -1350,12 +1378,8 @@ function renderBrod(){
       ${shapeSel("buns","Slags boller")}
       <div class="two">${stepper("buns.count","Antal boller","stk",1)}${stepper("buns.weight","Vægt pr. bolle","g",5)}</div>
       <div>${stepper("buns.hyd","Hydrering","%",1)}${hydChips("buns.hyd",[[62,"Fast"],[66,"Blød"],[70,"Luftig"],[74,"Meget luftig"]])}</div>
-      <div class="two">${stepper("buns.lev","Surdej","%",1)}${stepper("buns.salt","Salt","%",0.1)}</div>
-      ${stepper("buns.coarse","Groft af melmængden","%",5)}
-      ${sel("buns.coarseType","Slags groft",[["grahamsmel","Grahamsmel"],["fuldkornsspelt","Fuldkornsspelt"],["havregryn","Havregryn (skoldes)"],["rugmel","Fuldkornsrugmel"]])}
-      ${maltField("buns")}
-      ${mixerField("buns")}
-      ${prepField("buns")}
+      <div class="two">${stepper("buns.coarse","Groft mel","%",5)}${sel("buns.coarseType","Slags",[["grahamsmel","Grahamsmel"],["fuldkornsspelt","Fuldkornsspelt"],["havregryn","Havregryn"],["rugmel","Fuldkornsrug"]])}</div>
+      ${advBox("buns",`<div class="two">${stepper("buns.lev","Surdej","%",1)}${stepper("buns.salt","Salt","%",0.1)}</div>${maltField("buns")}${mixerField("buns")}${prepField("buns")}`)}
     </div><h2 style="margin:24px 0 10px">Det skal du bruge</h2><div id="calcOut"></div>`;
   }
   calcOut();
@@ -1467,13 +1491,14 @@ function renderPizza(){
       <div>${stepper("pizza.hyd","Hydrering","%",1)}${hydChips("pizza.hyd",[[60,"Klassisk"],[63,"Napoli"],[67,"Blød"],[70,"Canotto"],[75,"Høj"]])}</div>
       <div class="field"><label>Hævetid</label><div class="seg">${[["same","Samme dag"],["24","24 t"],["48","48 t"],["72","72 t"]].map(([k,v])=>`<button data-act="pzMethod" data-v="${k}" aria-pressed="${p.method===k}">${v}</button>`).join("")}</div><small>Kold hævning i køleskab, undtagen samme dag. Gær/surdej foreslås automatisk.</small></div>
       <div class="field"><label>Hævemiddel</label><div class="seg">${[["frisk","Frisk gær"],["tor","Tørgær"],["surdej","Surdej"]].map(([k,v])=>`<button data-act="pzYt" data-v="${k}" aria-pressed="${p.yt===k}">${v}</button>`).join("")}</div></div>
+      ${advBox("pizza",`
       ${sour||p.pf==="direkte"?stepper("pizza.yeast",sour?"Surdej":(p.yt==="tor"?"Tørgær":"Frisk gær"),"%",sour?1:0.01):""}
       ${sour?"":`<div class="field"><label>Fordej</label><div class="seg">${[["direkte","Direkte"],["poolish","Poolish"],["biga","Biga"]].map(([k,v])=>`<button data-act="pzPf" data-v="${k}" aria-pressed="${p.pf===k}">${v}</button>`).join("")}</div></div>
       ${p.pf!=="direkte"?stepper("pizza.pfPct","Andel af melet i fordejen","%",5,p.pf==="poolish"?"30–50 % er typisk. Al gær er i poolishen.":"Ofte 50–100 %. Al gær er i bigaen."):""}`}
       ${stepper("pizza.salt","Salt","%",0.1)}
       ${stepper("pizza.sugar","Sukker","%",0.5,"Kun til New York-style og ovne under 350 °C – brænder ellers.")}
       ${mixerField("pizza")}
-      ${prepField("pizza")}
+      ${prepField("pizza")}`)}
     </div><h2 style="margin:24px 0 10px">Det skal du bruge</h2><div id="pzOut"></div>`;
     pizzaOut();
     return;
@@ -1912,7 +1937,8 @@ function updWake(){ $("#wakeState").textContent=wake?"Til":"Fra"; }
 
 /* ---------- actions ---------- */
 const A={
-  go(el){ location.hash=el.dataset.to; if(el.dataset.open) setTimeout(()=>{ const d=document.getElementById(el.dataset.open); if(d){d.open=true; d.scrollIntoView({behavior:"smooth",block:"start"});} },60); },
+  sdMode(el){ ui.sd=el.dataset.m; if(location.hash!=="#surdej") location.hash="surdej"; else { keepView(renderStarter); window.scrollTo({top:0}); } },
+  go(el){ if(el.dataset.sd) ui.sd=el.dataset.sd; location.hash=el.dataset.to; if(el.dataset.open) setTimeout(()=>{ const d=document.getElementById(el.dataset.open); if(d){d.open=true; d.scrollIntoView({behavior:"smooth",block:"start"});} },60); },
   calcGo(el){ ui.calc=el.dataset.m; if(location.hash==="#brod") renderBrod(); else location.hash="brod"; },
   brodMode(el){ ui.calc=el.dataset.m; if(el.dataset.m==="rcp") ui.recipe=null; renderBrod(); },
   pzMode(el){ ui.pz=el.dataset.m; ui.pstyle=null; renderPizza(); },
@@ -1978,7 +2004,8 @@ const A={
   logFeed(){ state.feeds.push({t:Date.now(),ratio:state.feed.ratio,temp:state.feed.temp}); if(state.feeds.length>60) state.feeds=state.feeds.slice(-60);
     const r=state.feed.ratio, st=Math.ceil(state.feed.need*1.1/(1+2*r)), m=deductMel(st*r,"hvedemel"); save(); toast("Fodring gemt"+m); renderAll(); },
   feedDed(el){ state.feedDeduct=el.dataset.v==="1"; save(); renderMel(); },
-  presetUse(el){ const p=(state.presets||[]).find(x=>x.id===el.dataset.id); if(!p) return; Object.assign(state[p.kind],p.data); if(p.mixer) state.mixer=p.mixer; save(); p.kind==="pizza"?renderPizza():(ui.calc=p.kind,renderBrod()); toast(p.name+" er valgt"); },
+  presetUse(el){ const p=(state.presets||[]).find(x=>x.id===el.dataset.id); if(!p) return; Object.assign(state[p.kind],p.data); if(p.mixer) state.mixer=p.mixer; save();
+    if(p.kind==="pizza"){ ui.pz="calc"; ui.pstyle=null; if(location.hash!=="#pizza") location.hash="pizza"; else renderPizza(); } else { ui.calc=p.kind; if(location.hash!=="#brod") location.hash="brod"; else renderBrod(); } toast(p.name+" er valgt"); },
   presetSave(el){ const k=el.dataset.kind; openModal(`<h2>Gem som min opskrift</h2><p class="muted">Gemmer alle indstillinger i beregneren${famag()?" og at du ælter med Famag":""}.</p><div class="field" style="margin-top:12px"><label for="presetName">Navn</label><input id="presetName" class="plain" placeholder="${k==="buns"?"Fx Søndagsboller":k==="bread"?"Fx Mit landbrød":"Fx Fredagspizza"}"></div><div class="row" style="margin-top:14px"><button class="btn" data-act="presetSaveYes" data-kind="${k}">Gem</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>`); },
   presetSaveYes(el){ const k=el.dataset.kind, name=($("#presetName").value||"").trim(); if(!name){ toast("Giv den et navn"); return; } const data={}; PRESET_KEYS[k].forEach(x=>data[x]=state[k][x]); state.presets=state.presets||[]; state.presets.push({id:"p-"+Date.now(),kind:k,name,mixer:state.mixer,data}); save(); closeModal(); k==="pizza"?renderPizza():renderBrod(); toast(name+" er gemt"); },
   presetUpdate(el){ state.presets=(state.presets||[]).filter(x=>x.id!==el.dataset.id); save(); ui.tab==="pizza"?renderPizza():renderBrod(); toast("Slettet"); },
@@ -2065,6 +2092,7 @@ function finishHtml(){
   <div class="field" style="margin-top:14px"><label for="fNote">Note</label><textarea id="fNote" placeholder="Fx: 30 min længere bulk, lidt mindre vand"></textarea></div>
   <div class="row" style="margin-top:14px"><button class="btn" data-act="finishYes">Gem i loggen</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>`;
 }
+document.addEventListener("toggle",e=>{ const d=e.target; if(d&&d.dataset&&d.dataset.adv){ ui.adv=ui.adv||{}; ui.adv[d.dataset.adv]=d.open; } },true);
 document.addEventListener("click",e=>{ const a=e.target.closest("[data-act]"); if(!a) return; const f=A[a.dataset.act]; if(f){ e.preventDefault(); f(a); } });
 document.addEventListener("input",e=>{
   const el=e.target;
