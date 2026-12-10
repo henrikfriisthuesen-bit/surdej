@@ -1011,9 +1011,7 @@ function reviveHtml(){
 /* ---------- mel ved fodring ---------- */
 function deductMel(g,key){
   if(state.feedDeduct===false||!(g>0)) return "";
-  const it=invItems().find(x=>x.key===(key||"hvedemel")); if(!it||it.kg==null) return "";
-  it.kg=Math.max(0,Math.round((it.kg-g/1000)*1000)/1000); updBadge();
-  return " · −"+Math.round(g)+" g "+it.name.split(" (")[0].split(",")[0].toLowerCase();
+  const r=melDeduct([[key||"hvedemel",g]]); return r.done.length?" · "+r.done.join(" · ")+(r.low.length?" · "+r.low.join(", ")+" skal købes":""):"";
 }
 
 /* ---------- fodringspåmindelser ---------- */
@@ -1134,8 +1132,8 @@ function renderHome(){
   q.push(`<button data-act="logFeed"><strong>Fodret nu</strong><span>Log fodring 1:${state.feed.ratio}:${state.feed.ratio}</span></button>`);
   if(p) q.push(`<button data-act="go" data-to="plan"><strong>Se planen</strong><span>Dine handlinger</span></button>`);
   (state.presets||[]).slice(0,3).forEach(pr=>q.push(`<button data-act="presetUse" data-id="${pr.id}"><strong>${esc(pr.name)}</strong><span>Åbn i beregneren</span></button>`));
-  const lw=lowItems();
-  if(lw.length) q.unshift(`<button data-act="go" data-to="mel" style="grid-column:1/-1;border-color:var(--oven)"><strong>Mel skal købes</strong><span>${lw.map(i=>esc(i.name.split(" (")[0])).join(", ")} – se bedste priser</span></button>`);
+  const lw=melLow().filter(d=>!(state.melOrdered||{})[d.id]);
+  if(lw.length) q.unshift(`<button data-act="go" data-to="mel" style="grid-column:1/-1;border-color:var(--oven)"><strong>Mel skal købes</strong><span>${lw.map(d=>esc(d.name)).join(", ")}</span></button>`);
   $("#quick").innerHTML=q.join("");
   const L=state.log.slice(-5).reverse();
   $("#logSec").innerHTML = L.length?`<h2>Dine bagninger</h2><div class="list" style="margin-top:10px">${L.map(l=>`<div><span class="grow"><strong>${esc(l.name)}</strong> <span class="muted">${"★".repeat(l.rating||0)}</span><br><small>${new Date(l.t).toLocaleDateString("da-DK",{day:"numeric",month:"short"})} · ${l.temp} °C${l.note?" · "+esc(l.note):""}</small></span></div>`).join("")}</div>`:"";
@@ -1234,7 +1232,7 @@ const sel=(key,label,opts)=>`<div class="field"><label for="i-${key}">${label}</
 const gfmt=v=>v<10?v.toFixed(1).replace(".",","):String(Math.round(v));
 const sheet=lines=>`<div class="sheet num">${lines.map(l=>`<div class="line${l[2]?" total":""}"><span>${l[0]}</span><b>${l[1]}</b></div>`).join("")}</div>`;
 let lastUse=[];
-const useBtn=()=>`<button class="btn quiet" data-act="useFlour">Træk melet fra lageret</button>`;
+const useBtn=()=>`<button class="btn quiet" data-act="bakedCalc" data-k="${ui.tab==="pizza"?"pizza":ui.calc}">Markér som bagt</button>`;
 
 function hydChips(key,opts){
   return `<div class="seg" style="margin-top:8px">${opts.map(([v,l])=>`<button data-act="setv" data-k="${key}" data-v="${v}" aria-pressed="${get(key)==v}">${v} %<small>${l}</small></button>`).join("")}</div>`;
@@ -1549,81 +1547,164 @@ function pizzaOut(){
 /* ---------- flour inventory ---------- */
 const kgfmt=v=>v==null?"–":(Math.round(v*10)/10).toString().replace(".",",");
 const pr=v=>v.toFixed(2).replace(".",",");
-function invItems(){ return state.inv.items; }
-function lowItems(){ return invItems().filter(i=>i.kg!=null&&i.kg<i.min&&!i.ordered); }
+
+/* ---------- mellager: db-collection "mel", ét dokument pr. melsort ---------- */
+// Almindelige danske melnavne, så de kan matches med indkøbsliste og kassebonner i Spisekammeret.
+const MEL_STD=[
+  {id:"hvedemel",name:"Hvedemel",minGrams:2000,buyGrams:5000,price:"hvedemel",q:"økologisk hvedemel 5 kg"},
+  {id:"manitobamel",name:"Manitobamel",minGrams:1000,buyGrams:5000,price:"manitoba",q:"manitobamel"},
+  {id:"olandshvedemel",name:"Ølandshvedemel",minGrams:1000,buyGrams:2000,price:"ølandshvede",q:"ølandshvedemel"},
+  {id:"fuldkornshvedemel",name:"Fuldkornshvedemel",minGrams:1000,buyGrams:2000,price:"fuldkornshvede",q:"fuldkornshvedemel økologisk"},
+  {id:"rugmel",name:"Rugmel",minGrams:1000,buyGrams:2000,price:"rugmel",q:"fuldkornsrugmel økologisk"},
+  {id:"speltmel",name:"Speltmel",minGrams:500,buyGrams:1000,price:"fuldkornsspelt",q:"speltmel"},
+  {id:"grahamsmel",name:"Grahamsmel",minGrams:500,buyGrams:1000,price:"grahamsmel",q:"grahamsmel økologisk"},
+  {id:"maltmel",name:"Maltmel",minGrams:100,buyGrams:500,price:"maltmel",q:"aktivt maltmel"},
+  {id:"pizzamel",name:"Pizzamel",minGrams:2000,buyGrams:5000,price:"caputo-pizzeria",q:"Caputo Pizzeria mel"},
+  {id:"pizzamel-saccorosso",name:"Pizzamel Saccorosso",minGrams:2000,buyGrams:5000,price:"caputo-saccorosso",q:"Caputo Saccorosso mel"},
+  {id:"pizzamel-nuvola",name:"Pizzamel Nuvola",minGrams:1000,buyGrams:5000,price:"caputo-nuvola",q:"Caputo Nuvola Super"},
+  {id:"semolina",name:"Semolina",minGrams:500,buyGrams:1000,price:"semola",q:"Caputo semola rimacinata"}
+];
+// Gamle interne nøgler (beregnere, opskrifter) → dokument-id i "mel"
+const MEL_KEY={"hvedemel":"hvedemel","manitoba":"manitobamel","ølandshvede":"olandshvedemel","fuldkornshvede":"fuldkornshvedemel","rugmel":"rugmel","fuldkornsspelt":"speltmel","grahamsmel":"grahamsmel","maltmel":"maltmel","caputo-pizzeria":"pizzamel","caputo-saccorosso":"pizzamel-saccorosso","caputo-nuvola":"pizzamel-nuvola","semola":"semolina","havregryn":null};
+const melId=k=>k==null?null:(MEL_KEY[k]!==undefined?MEL_KEY[k]:k);
+const melStd=id=>MEL_STD.find(x=>x.id===id);
+const melSlug=name=>String(name).toLowerCase().replace(/æ/g,"ae").replace(/ø/g,"o").replace(/å/g,"aa").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||("mel-"+Date.now());
+const MEL_LS="surdej-mel-v1";
+const mel={docs:{},ready:false,db:null,queue:{},src:"local"};
+function melLoadLocal(){ try{ const o=JSON.parse(localStorage.getItem(MEL_LS)||"null"); if(o&&typeof o==="object") mel.docs=o; }catch(e){} mel.ready=true; }
+function melSaveLocal(){ try{ localStorage.setItem(MEL_LS,JSON.stringify(mel.docs)); }catch(e){} }
+function melClean(d){ return {name:String(d.name||""),grams:Math.max(0,Math.round(+d.grams||0)),minGrams:Math.max(0,Math.round(+d.minGrams||0)),buyGrams:Math.max(0,Math.round(+d.buyGrams||0)),updatedAt:typeof d.updatedAt==="string"?d.updatedAt:new Date().toISOString()}; }
+melLoadLocal();
+(async()=>{
+  try{
+    if(!window.claude||!window.claude.use) return;
+    const db=await window.claude.use("db"); if(!db) return;
+    mel.db=db; mel.src="db"; mel.ready=false;
+    db.collection("mel").onSnapshot(snap=>{
+      const o={}; snap.docs.forEach(d=>{ if(d.exists){ const x=d.data()||{}; o[d.id]=melClean(x); } });
+      mel.docs=o; mel.ready=true; melSaveLocal(); melChanged();
+    },e=>{ mel.src="local"; mel.db=null; mel.ready=true; melChanged(); });
+  }catch(e){}
+})();
+function melChanged(){ try{ updBadge(); if(ui.tab==="mel") keepView(renderMel); else if(ui.tab==="hjem") renderHome(); }catch(e){} }
+function melAll(){ return Object.entries(mel.docs).map(([id,d])=>Object.assign({id},d)).sort((a,b)=>a.name.localeCompare(b.name,"da")); }
+function melLow(){ return melAll().filter(d=>d.grams<d.minGrams); }
+// Skriv ét dokument ad gangen pr. melsort
+function melWrite(id,doc){
+  doc=melClean(Object.assign({},doc,{updatedAt:new Date().toISOString()}));
+  mel.docs[id]=doc; melSaveLocal(); melChanged();
+  if(!mel.db) return Promise.resolve();
+  const p=(mel.queue[id]||Promise.resolve()).then(()=>mel.db.doc("mel/"+id).set(doc)).catch(e=>{ if(e&&e.code==="quota_exceeded") toast("Databasen er fuld – slet en melsort"); else if(e&&e.code==="invalid_argument") toast("Kun ejeren kan ændre mellageret"); });
+  mel.queue[id]=p; return p;
+}
+function melRemove(id){ delete mel.docs[id]; melSaveLocal(); melChanged(); if(mel.db) (mel.queue[id]||Promise.resolve()).then(()=>mel.db.doc("mel/"+id).delete()).catch(()=>{}); }
+// Træk mel fra: uses = [[nøgle eller id, gram], ...]. Returnerer tekst til en besked.
+function melDeduct(uses){
+  const agg={}; (uses||[]).forEach(([k,g])=>{ const id=melId(k); if(id&&g>0) agg[id]=(agg[id]||0)+g; });
+  const done=[], low=[], missing=[];
+  Object.entries(agg).forEach(([id,g])=>{
+    const d=mel.docs[id]; if(!d){ missing.push((melStd(id)||{name:id}).name); return; }
+    const wasLow=d.grams<d.minGrams, ng=Math.max(0,Math.round(d.grams-g));
+    melWrite(id,Object.assign({},d,{grams:ng}));
+    done.push(d.name+" −"+Math.round(g)+" g"); if(!wasLow&&ng<d.minGrams) low.push(d.name);
+  });
+  return {done,low,missing};
+}
+function melToast(r,prefix){
+  if(!r.done.length){ toast(prefix?prefix+(r.missing.length?" – "+r.missing.join(", ")+" er ikke i lageret":""):(r.missing.length?r.missing.join(", ")+" er ikke i mellageret":"Intet mel at trække fra")); return; }
+  toast((prefix?prefix+" · ":"")+(r.low.length?r.low.join(", ")+" skal købes":r.done.join(" · ")));
+}
+// Mel brugt i beregnerne lige nu
+function flourUse(kind){
+  if(kind==="pizza"){ const r=pizzaCalc(state.pizza); return [[state.pizza.flour,r.F]]; }
+  if(kind==="rye"){ const r=RECIPES.find(x=>x.id==="rugbrod"); return recipeFlour(r,1); }
+  const b=state[kind], mp=b.maltType==="none"?0:b.malt, tot=b.count*b.weight;
+  const F_=tot/(1+(b.hyd+b.lev+b.salt+mp)/100), cp=kind==="bread"?b.whole:b.coarse, ct=kind==="bread"?b.wholeType:b.coarseType;
+  return [["hvedemel",F_*(1-cp/100)],[ct,F_*cp/100],["maltmel",F_*mp/100]];
+}
+function recipeFlour(r,mult){
+  const out=[];
+  r.ing.forEach(([n,g,u])=>{ if(u!=="g") return; const s=n.toLowerCase().split("(")[0]; let id=null;
+    if(/kerne|gryn|surdej|vand|salt/.test(s)) id=null;
+    else if(/rugmel/.test(s)) id="rugmel"; else if(/fuldkornshvede/.test(s)) id="fuldkornshvedemel"; else if(/spelt/.test(s)) id="speltmel";
+    else if(/graham/.test(s)) id="grahamsmel"; else if(/ølandshvede/.test(s)) id="olandshvedemel"; else if(/manitoba/.test(s)) id="manitobamel";
+    else if(/maltmel/.test(s)) id="maltmel"; else if(/hvedemel/.test(s)) id="hvedemel";
+    if(id) out.push([id,g*(mult||1)]); });
+  return out;
+}
+
+/* priser */
 function bestOffer(key){
   const L=(PRICES[key]||[]).filter(x=>x.size&&x.price); if(!L.length) return null;
   return L.reduce((a,b)=>b.price/b.size<a.price/a.size?b:a);
 }
-function shopsHtml(it){
-  const L=PRICES[it.key]||[], best=bestOffer(it.key);
+function shopsHtml(d){
+  const sd=melStd(d.id)||{}, key=sd.price||"", L=PRICES[key]||[], best=bestOffer(key);
   const sorted=L.slice().sort((a,b)=>(a.size&&a.price?a.price/a.size:999)-(b.size&&b.price?b.price/b.size:999));
-  const q=encodeURIComponent(it.q||it.name);
+  const q=encodeURIComponent(sd.q||d.name);
   return `<div class="shops">
     ${sorted.map(x=>`<a class="shop${x===best?" best":""}" href="${x.url}" target="_blank" rel="noopener"><span class="grow"><strong>${esc(x.shop)}</strong><br><small>${x.size?kgfmt(x.size)+" kg · "+pr(x.price/x.size)+" kr/kg":""}${x.note?(x.size?" · ":"")+esc(x.note):""}</small></span><b>${x.price?pr(x.price)+" kr":x.from?"fra "+pr(x.from)+" kr":"Se pris"}</b></a>`).join("")}
-    ${L.length?`<p class="mini muted">Priser fundet ${PRICE_DATE}. Fragt ikke medregnet – tjek prisen i butikken.</p>`:`<p class="mini muted">Ingen gemte priser endnu. Søg live herunder.</p>`}
+    ${L.length?`<p class="mini muted">Priser fundet ${PRICE_DATE}. Fragt ikke medregnet – tjek prisen i butikken.</p>`:`<p class="mini muted">Ingen gemte priser. Søg live herunder.</p>`}
     <div class="row" style="margin-top:6px">
       <a class="btn small quiet" href="https://www.pricerunner.dk/results?q=${q}" target="_blank" rel="noopener">Søg på PriceRunner</a>
       <a class="btn small quiet" href="https://www.google.com/search?tbm=shop&q=${q}" target="_blank" rel="noopener">Google Shopping</a>
     </div>
-    ${it.key.startsWith("caputo")?`<p class="mini muted">Tip: Netto har ofte Caputo 1 kg på tilbud.</p>`:""}
   </div>`;
 }
-function invCard(it,i){
-  const low=it.kg!=null&&it.kg<it.min, pct=it.kg==null?0:Math.min(100,it.kg/(it.min*3)*100);
-  const tag=it.ordered?`<span class="tag ord">Bestilt ${new Date(it.ordered).toLocaleDateString("da-DK",{day:"numeric",month:"short"})}</span>`:it.kg==null?`<span class="tag unk">Angiv beholdning</span>`:low?`<span class="tag low">Skal købes</span>`:"";
-  const best=bestOffer(it.key);
-  const open=ui.invOpen===i;
+
+const gfmtKg=g=>g>=1000?kgfmt(g/1000)+" kg":Math.round(g)+" g";
+function melCard(d){
+  const low=d.grams<d.minGrams, pct=Math.min(100,d.grams/Math.max(1,d.minGrams*2.5)*100), open=ui.melOpen===d.id, ord=(state.melOrdered||{})[d.id];
   return `<div class="inv${low?" low":""}">
-    <div class="hd"><span class="grow"><strong>${esc(it.name)}</strong><br>${tag}${best&&!tag?`<small>Bedst: ${pr(best.price/best.size)} kr/kg</small>`:""}</span><span class="kg">${kgfmt(it.kg)}<small> kg</small></span></div>
+    <div class="hd"><span class="grow"><strong>${esc(d.name)}</strong><br>${ord?`<span class="tag ord">Bestilt</span>`:low?`<span class="tag low">Skal købes</span>`:`<small>Køb ved under ${gfmtKg(d.minGrams)}</small>`}</span><span class="kg">${esc(gfmtKg(d.grams).replace(/ (kg|g)$/,""))}<small> ${d.grams>=1000?"kg":"g"}</small></span></div>
     <div class="lvl"><b style="width:${pct}%"></b></div>
     <div class="acts">
-      ${it.ordered?`<button class="btn small" data-act="invGot" data-i="${i}">Modtaget (+${kgfmt(it.pack)} kg)</button><button class="btn small ghost" data-act="invUnorder" data-i="${i}">Fortryd</button>`:
-      `<button class="btn small quiet" data-act="invAdd" data-i="${i}" data-v="-0.5">−0,5</button><button class="btn small quiet" data-act="invAdd" data-i="${i}" data-v="${it.pack}">+${kgfmt(it.pack)} kg</button><button class="btn small ${low?"":"quiet"}" data-act="invShops" data-i="${i}">${open?"Skjul butikker":"Køb"}</button>`}
-      <button class="btn small ghost" data-act="invEdit" data-i="${i}">Ret</button>
+      ${ord?`<button class="btn small" data-act="melGot" data-id="${esc(d.id)}">Modtaget (+${gfmtKg(d.buyGrams)})</button><button class="btn small ghost" data-act="melUnorder" data-id="${esc(d.id)}">Fortryd</button>`
+        :`<button class="btn small quiet" data-act="melAdd" data-id="${esc(d.id)}" data-g="-100">−100 g</button><button class="btn small quiet" data-act="melAdd" data-id="${esc(d.id)}" data-g="${d.buyGrams}">Købt +${gfmtKg(d.buyGrams)}</button><button class="btn small ${low?"":"quiet"}" data-act="melShops" data-id="${esc(d.id)}">${open?"Skjul":"Priser"}</button>`}
+      <button class="btn small ghost" data-act="melEdit" data-id="${esc(d.id)}">Ret</button>
     </div>
-    ${open?shopsHtml(it)+`<div style="padding:0 16px 14px"><button class="btn small wide" data-act="invOrder" data-i="${i}">Jeg har bestilt</button></div>`:""}
+    ${open?shopsHtml(d)+`<div style="padding:0 16px 14px"><button class="btn small wide" data-act="melOrder" data-id="${esc(d.id)}">Jeg har bestilt</button></div>`:""}
   </div>`;
 }
 function renderMel(){
-  const items=invItems(), low=lowItems();
-  const unknown=items.filter(i=>i.kg==null).length;
-  const sec=(cat,label)=>`<h2 style="margin:24px 0 4px">${label}</h2>${items.map((it,i)=>it.cat===cat?invCard(it,i):"").join("")}`;
+  const all=melAll(), low=melLow();
+  if(!mel.ready){ $("#melBody").innerHTML=`<p class="muted">Henter mellageret …</p>`; return; }
+  if(!all.length){
+    const old=(state.inv&&state.inv.items)||[];
+    $("#melBody").innerHTML=`<div class="note"><strong>Optæl dit mel</strong><p>Skriv hvor mange gram du har af de melsorter, du bruger. Lad resten stå tomme. Du kan altid tilføje og rette senere.</p></div>
+      <div class="list" style="margin-top:12px">${MEL_STD.map(s=>{ const o=old.find(x=>melId(x.key)===s.id&&x.kg!=null); return `<div style="gap:10px"><span class="grow"><strong>${esc(s.name)}</strong><br><small>Køb ved under ${gfmtKg(s.minGrams)}</small></span><input class="plain melCount" data-id="${s.id}" inputmode="numeric" placeholder="gram" value="${o?Math.round(o.kg*1000):""}" style="width:104px;min-height:42px;padding:6px 10px"></div>`; }).join("")}</div>
+      <button class="btn wide" style="margin-top:14px" data-act="melInit">Gem mellageret</button>`;
+    return;
+  }
+  const shop=low.filter(d=>!(state.melOrdered||{})[d.id]);
   $("#melBody").innerHTML=`
-    ${low.length?`<div class="now"><span class="kind-tag"><i style="background:var(--oven)"></i>Indkøbsliste</span><div class="what">${low.length===1?"1 slags mel er ved at slippe op":low.length+" slags mel er ved at slippe op"}</div>
-      <ul style="padding-left:20px;margin:8px 0 0">${low.map(i=>{const b=bestOffer(i.key);return `<li><b>${esc(i.name)}</b> – ${kgfmt(i.kg)} kg tilbage${b?`. Bedst: ${esc(b.shop)}, ${kgfmt(b.size)} kg for ${pr(b.price)} kr`:""}</li>`}).join("")}</ul></div>`:
-      unknown?`<p class="note">Start med at skrive, hvor meget du har af hver slags. Tryk <b>Ret</b> på et mel. Mel du ikke bruger, kan du fjerne.</p>`:`<p class="ok">Du har nok mel til at bage.</p>`}
-    ${sec("pizza","Pizzamel")}${sec("brod","Mel til brød og surdej")}
-    <button class="btn ghost wide" style="margin-top:12px" data-act="invNew">Tilføj mel</button>
-    <div class="field" style="margin-top:18px"><label>Fodringer trækker mel fra lageret</label><div class="seg"><button data-act="feedDed" data-v="1" aria-pressed="${state.feedDeduct!==false}">Til</button><button data-act="feedDed" data-v="0" aria-pressed="${state.feedDeduct===false}">Fra</button></div><small>Når du trykker "Fodret nu" eller sætter flueben ved en fodring i planen, trækkes hvedemelet (og rugmelet ved genoplivning) fra.</small></div>`;
-}
-function updBadge(){ const n=lowItems().length, b=$("#melBadge"); b.hidden=!n; b.textContent=n; }
-function useFlour(){
-  const done=[], newlyLow=[];
-  lastUse.forEach(([key,grams])=>{
-    if(!grams) return;
-    const it=invItems().find(x=>x.key===key); if(!it||it.kg==null) return;
-    const wasLow=it.kg<it.min;
-    it.kg=Math.max(0,Math.round((it.kg-grams/1000)*100)/100);
-    done.push(it.name.split(" (")[0]+" −"+kgfmt(grams/1000)+" kg");
-    if(!wasLow&&it.kg<it.min) newlyLow.push(it.name.split(" (")[0]);
-  });
-  save(); updBadge();
-  if(!done.length){ toast("Angiv først beholdning under Mel"); return; }
-  toast(newlyLow.length? newlyLow.join(", ")+" er ved at slippe op" : done.join(" · "));
-}
-function invEditSheet(i){
-  const it=i>=0?invItems()[i]:{name:"",kg:0,min:1,pack:1,cat:"brod"};
-  openModal(`<h2>${i>=0?"Ret mel":"Tilføj mel"}</h2>
-    <div class="fields" style="margin-top:12px">
-      <div class="field"><label for="ivName">Navn</label><input id="ivName" class="plain" value="${esc(it.name)}"></div>
-      <div class="two"><div class="field"><label for="ivKg">Beholdning, kg</label><input id="ivKg" class="plain" inputmode="decimal" value="${it.kg==null?"":kgfmt(it.kg)}"></div>
-      <div class="field"><label for="ivMin">Køb når under, kg</label><input id="ivMin" class="plain" inputmode="decimal" value="${kgfmt(it.min)}"></div></div>
-      <div class="two"><div class="field"><label for="ivPack">Pakke jeg køber, kg</label><input id="ivPack" class="plain" inputmode="decimal" value="${kgfmt(it.pack)}"></div>
-      <div class="field"><label for="ivCat">Bruges til</label><select id="ivCat"><option value="pizza" ${it.cat==="pizza"?"selected":""}>Pizza</option><option value="brod" ${it.cat==="brod"?"selected":""}>Brød og surdej</option></select></div></div>
+    <div class="now"><span class="kind-tag"><i style="background:${shop.length?"var(--oven)":"var(--leaven)"}"></i>Skal købes</span>
+      ${shop.length?`<div class="what">${shop.length===1?"1 melsort":shop.length+" melsorter"} under grænsen</div>
+      <div class="list" style="margin-top:10px">${shop.map(d=>{ const b=bestOffer((melStd(d.id)||{}).price); return `<div><span class="grow"><strong>${esc(d.name)}</strong><br><small>Har ${gfmtKg(d.grams)} · køb ${gfmtKg(d.buyGrams)}${b?" · bedst "+esc(b.shop)+" "+pr(b.price/b.size)+" kr/kg":""}</small></span><button class="btn small" data-act="melAdd" data-id="${esc(d.id)}" data-g="${d.buyGrams}">Købt</button></div>`; }).join("")}</div>`
+      :`<div class="what">Intet – du har mel nok</div>`}
     </div>
-    <div class="row" style="margin-top:16px"><button class="btn" data-act="invSave" data-i="${i}">Gem</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>
-    ${i>=0?`<button class="btn ghost wide" style="margin-top:10px" data-act="invDel" data-i="${i}">Fjern fra listen</button>`:""}`);
+    <h2 style="margin:24px 0 4px">Beholdning</h2>
+    ${all.map(melCard).join("")}
+    <button class="btn ghost wide" style="margin-top:12px" data-act="melNew">Tilføj melsort</button>
+    <div class="field" style="margin-top:18px"><label>Træk mel fra automatisk</label><div class="seg"><button data-act="feedDed" data-v="1" aria-pressed="${state.feedDeduct!==false}">Til</button><button data-act="feedDed" data-v="0" aria-pressed="${state.feedDeduct===false}">Fra</button></div><small>Mel trækkes fra, når du markerer noget som bagt, afslutter en plan, trykker "Fodret nu" eller sætter flueben ved en fodring.</small></div>
+    <p class="mini muted" style="margin-top:10px">${mel.src==="db"?"Gemt i appens database – Claude og Spisekammeret kan læse det.":"Gemt på denne telefon."}</p>`;
+}
+function updBadge(){ const n=melLow().filter(d=>!(state.melOrdered||{})[d.id]).length, b=$("#melBadge"); if(!b) return; b.hidden=!n; b.textContent=n; }
+function markBaked(uses,label){
+  if(state.feedDeduct===false){ toast("Markeret som bagt (mel trækkes ikke fra)"); return; }
+  melToast(melDeduct(uses),label||"Markeret som bagt");
+}
+function melEditSheet(id){
+  const d=id?Object.assign({id},mel.docs[id]):{name:"",grams:0,minGrams:1000,buyGrams:2000};
+  openModal(`<h2>${id?"Ret "+esc(d.name):"Tilføj melsort"}</h2>
+    <div class="fields" style="margin-top:12px">
+      <div class="field"><label for="mlName">Navn</label><input id="mlName" class="plain" value="${esc(d.name)}" placeholder="Fx Ølandshvedemel"${id?"":` list="mlStd"`}><datalist id="mlStd">${MEL_STD.filter(s=>!mel.docs[s.id]).map(s=>`<option value="${esc(s.name)}">`).join("")}</datalist><small>Brug det almindelige danske navn, så det kan matches med indkøbslisten og kassebonner.</small></div>
+      <div class="field"><label for="mlG">Har nu, gram</label><input id="mlG" class="plain" inputmode="numeric" value="${d.grams}"></div>
+      <div class="two"><div class="field"><label for="mlMin">Køb ved under, gram</label><input id="mlMin" class="plain" inputmode="numeric" value="${d.minGrams}"></div>
+      <div class="field"><label for="mlBuy">Plejer at købe, gram</label><input id="mlBuy" class="plain" inputmode="numeric" value="${d.buyGrams}"></div></div>
+    </div>
+    <div class="row" style="margin-top:16px"><button class="btn" data-act="melSave" data-id="${esc(id||"")}">Gem</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>
+    ${id?`<button class="btn ghost wide" style="margin-top:10px" data-act="melDel" data-id="${esc(id)}">Fjern fra lageret</button>`:""}`);
 }
 const num=v=>{ const n=parseFloat(String(v).replace(",",".")); return isNaN(n)?null:n; };
 
@@ -1885,6 +1966,7 @@ function renderRecipes(){
     <p class="note">${r.tips}</p>
     <div class="row" style="margin-top:16px">
       <button class="btn" data-act="rcpPlan" data-id="${r.id}">Planlæg den</button>
+      <button class="btn quiet" data-act="bakedRcp" data-id="${r.id}">Markér som bagt</button>
       ${r.calc?`<button class="btn quiet" data-act="rcpCalc" data-id="${r.id}">Åbn i beregner</button>`:""}
       <button class="btn quiet" data-act="timerSheet">Timer</button>
     </div>`;
@@ -1963,7 +2045,7 @@ const A={
   pzMethod(el){ const p=state.pizza; p.method=el.dataset.v; suggestYeast(); save(); renderPizza(); },
   pzYt(el){ const p=state.pizza; p.yt=el.dataset.v; if(p.yt==="surdej") p.pf="direkte"; suggestYeast(); save(); renderPizza(); },
   pzPf(el){ state.pizza.pf=el.dataset.v; save(); renderPizza(); },
-  useFlour,
+
   prep(el){ const b=state[el.dataset.kind], v=el.dataset.v, r=recPrep(el.dataset.kind); b.prep=v; b.prepMin=v==="none"?0:(r.prep===v?r.min:(v==="autolyse"&&el.dataset.kind==="bread"?45:30)); save(); el.dataset.kind==="pizza"?renderPizza():renderBrod(); },
   famagScale(el){ const k=el.dataset.kind; state[k].count=+el.dataset.n; save(); k==="pizza"?renderPizza():renderBrod(); toast("Skaleret op til "+el.dataset.n); },
   usePrep(el){ const k=el.dataset.kind, r=recPrep(k); state[k].prep=r.prep; state[k].prepMin=r.min; save(); k==="pizza"?renderPizza():renderBrod(); },
@@ -1983,21 +2065,27 @@ const A={
   refNeed(el){ state.refresh.need=+el.dataset.v; save(); refreshOut(); },
   nsStop(){ state.ns=null; save(); renderAll(); },
   waterSheet,
-  invAdd(el){ const it=invItems()[+el.dataset.i]; it.kg=Math.max(0,Math.round(((it.kg||0)+(+el.dataset.v))*100)/100); save(); renderMel(); updBadge(); },
-  invShops(el){ const i=+el.dataset.i; ui.invOpen=ui.invOpen===i?-1:i; renderMel(); },
-  invOrder(el){ const it=invItems()[+el.dataset.i]; it.ordered=Date.now(); ui.invOpen=-1; save(); renderMel(); updBadge(); toast("Markeret som bestilt"); },
-  invGot(el){ const it=invItems()[+el.dataset.i]; it.kg=Math.round(((it.kg||0)+it.pack)*100)/100; it.ordered=null; save(); renderMel(); updBadge(); toast("Lageret er opdateret"); },
-  invUnorder(el){ invItems()[+el.dataset.i].ordered=null; save(); renderMel(); updBadge(); },
-  invEdit(el){ invEditSheet(+el.dataset.i); },
-  invNew(){ invEditSheet(-1); },
-  invSave(el){
-    const i=+el.dataset.i, name=$("#ivName").value.trim(); if(!name){ toast("Giv melet et navn"); return; }
-    const it=i>=0?invItems()[i]:{key:"egen-"+Date.now(),q:name};
-    it.name=name; it.kg=num($("#ivKg").value); it.min=num($("#ivMin").value)??1; it.pack=num($("#ivPack").value)??1; it.cat=$("#ivCat").value;
-    if(i<0) invItems().push(it);
-    save(); closeModal(); renderMel(); updBadge();
+  melAdd(el){ const id=el.dataset.id, d=mel.docs[id]; if(!d) return; const g=+el.dataset.g; melWrite(id,Object.assign({},d,{grams:Math.max(0,d.grams+g)})); if(g>0){ state.melOrdered=state.melOrdered||{}; delete state.melOrdered[id]; save(); toast(d.name+" +"+gfmtKg(g)); } },
+  melShops(el){ ui.melOpen=ui.melOpen===el.dataset.id?null:el.dataset.id; renderMel(); },
+  melOrder(el){ state.melOrdered=state.melOrdered||{}; state.melOrdered[el.dataset.id]=Date.now(); ui.melOpen=null; save(); renderMel(); updBadge(); toast("Markeret som bestilt"); },
+  melUnorder(el){ if(state.melOrdered) delete state.melOrdered[el.dataset.id]; save(); renderMel(); updBadge(); },
+  melGot(el){ const id=el.dataset.id, d=mel.docs[id]; if(!d) return; melWrite(id,Object.assign({},d,{grams:d.grams+d.buyGrams})); if(state.melOrdered) delete state.melOrdered[id]; save(); toast("Lageret er opdateret"); },
+  melEdit(el){ melEditSheet(el.dataset.id); },
+  melNew(){ melEditSheet(null); },
+  melSave(el){
+    const name=($("#mlName").value||"").trim(); if(!name){ toast("Giv melet et navn"); return; }
+    let id=el.dataset.id; if(!id){ const st=MEL_STD.find(x=>x.name.toLowerCase()===name.toLowerCase()); id=st?st.id:melSlug(name); if(mel.docs[id]){ toast(name+" findes allerede"); return; } }
+    const g=Math.round(num($("#mlG").value)||0), mn=Math.round(num($("#mlMin").value)??1000), by=Math.round(num($("#mlBuy").value)??2000);
+    melWrite(id,{name,grams:g,minGrams:mn,buyGrams:by}); closeModal(); toast(name+" er gemt");
   },
-  invDel(el){ invItems().splice(+el.dataset.i,1); save(); closeModal(); renderMel(); updBadge(); },
+  melDel(el){ const d=mel.docs[el.dataset.id]; melRemove(el.dataset.id); closeModal(); toast((d?d.name:"Melsort")+" er fjernet"); },
+  async melInit(){
+    const rows=$$(".melCount").filter(i=>i.value.trim()!==""); if(!rows.length){ toast("Skriv mindst én mængde"); return; }
+    for(const i of rows){ const s=melStd(i.dataset.id); await melWrite(s.id,{name:s.name,grams:Math.round(num(i.value)||0),minGrams:s.minGrams,buyGrams:s.buyGrams}); }
+    toast("Mellageret er gemt");
+  },
+  bakedCalc(el){ markBaked(flourUse(el.dataset.k)); },
+  bakedRcp(el){ const r=RECIPES.find(x=>x.id===el.dataset.id); if(r) markBaked(recipeFlour(r,ui.mult||1),r.name+" er bagt"); },
   step(el){
     const k=el.dataset.k, d=parseFloat(el.dataset.d);
     let v=Math.round((parseFloat(get(k))+d)*1000)/1000;
@@ -2081,7 +2169,7 @@ const A={
   cancelYes(){ state.plan=null; save(); closeModal(); renderAll(); },
   finishPlan(){ ui.rating=4; openModal(finishHtml()); },
   rate(el){ ui.rating=+el.dataset.v; const n=$("#fNote").value; openModal(finishHtml()); $("#fNote").value=n; },
-  finishYes(){ const p=state.plan; state.log.push({recipe:p.recipe,t:Date.now(),name:TEMPLATES[p.recipe].name+" – "+TEMPLATES[p.recipe].variants[p.variant].toLowerCase(),rating:ui.rating,note:$("#fNote").value.trim(),temp:p.temp}); state.plan=null; save(); closeModal(); toast("Gemt i loggen"); location.hash="hjem"; renderAll(); },
+  finishYes(){ const p=state.plan; const fu=flourUse(p.recipe==="rye"?"rye":p.recipe); state.log.push({recipe:p.recipe,t:Date.now(),name:TEMPLATES[p.recipe].name+" – "+TEMPLATES[p.recipe].variants[p.variant].toLowerCase(),rating:ui.rating,note:$("#fNote").value.trim(),temp:p.temp}); state.plan=null; save(); closeModal(); location.hash="hjem"; renderAll(); markBaked(fu,"Gemt i loggen"); },
   openRcp(el){ ui.recipe=el.dataset.id; ui.mult=1; ui.calc="rcp"; renderBrod(); window.scrollTo({top:0}); },
   closeRcp(){ ui.recipe=null; renderRecipes(); },
   mult(el){ ui.mult=Math.min(10,Math.max(0.5,ui.mult+(+el.dataset.d))); renderRecipes(); },
@@ -2099,7 +2187,7 @@ const A={
   importData(){ const f=$("#impFile"); f.onchange=()=>{ const file=f.files[0]; if(!file) return; file.text().then(t=>{ try{ state=merge(JSON.parse(t)); save(); closeModal(); renderAll(); toast("Data hentet"); }catch(e){ toast("Filen kunne ikke læses"); } }); }; f.click(); }
 };
 function finishHtml(){
-  return `<h2>Hvordan blev det?</h2><p class="muted">Gem en note til næste gang – fx hvad du vil ændre.</p>
+  return `<h2>Hvordan blev det?</h2><p class="muted">Gem en note til næste gang – fx hvad du vil ændre. Melet trækkes fra lageret, når du gemmer.</p>
   <div class="stars" style="margin-top:12px">${[1,2,3,4,5].map(v=>`<button data-act="rate" data-v="${v}" aria-pressed="${ui.rating===v}" aria-label="${v} stjerner">${v} ★</button>`).join("")}</div>
   <div class="field" style="margin-top:14px"><label for="fNote">Note</label><textarea id="fNote" placeholder="Fx: 30 min længere bulk, lidt mindre vand"></textarea></div>
   <div class="row" style="margin-top:14px"><button class="btn" data-act="finishYes">Gem i loggen</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>`;
