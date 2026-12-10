@@ -485,7 +485,7 @@ const PIZZAS=[
    calc:{diam:30,thick:"napoletana",weight:250,hyd:63,salt:2.8,oil:0,sugar:0,yt:"frisk",yeast:0.4,method:"same",pf:"direkte",flour:"caputo-pizzeria"},plan:"same",
    method:["Ælt som klassisk napolitansk, men med lidt mere gær.","Puntata 2 t, form kugler, og lad dem hæve 6–8 t ved stuetemperatur.","Er køkkenet varmt (over 24 °C), så sænk gæren til 0,25 %."]}
 ];
-const FLOURS={"caputo-pizzeria":"Caputo Pizzeria","caputo-saccorosso":"Caputo Saccorosso / Cuoco","caputo-nuvola":"Caputo Nuvola Super","manitoba":"Manitoba","hvedemel":"Hvedemel"};
+const FLOURS={"caputo-pizzeria":"Pizzamel Caputo blå (Pizzeria)","caputo-saccorosso":"Pizzamel Caputo rød (Saccorosso)","caputo-nuvola":"Caputo Nuvola Super","manitoba":"Manitoba","hvedemel":"Hvedemel"};
 const DDT={bread:25,buns:25,pizza:23,feed:27,poolish:20};
 function waterFor(ddt,withLev,K,fr){
   K=K==null?state.feed.temp:K; fr=fr==null?state.water.fric:fr;
@@ -1559,13 +1559,12 @@ const MEL_STD=[
   {id:"speltmel",name:"Speltmel",minGrams:500,buyGrams:1000,price:"fuldkornsspelt",q:"speltmel"},
   {id:"grahamsmel",name:"Grahamsmel",minGrams:500,buyGrams:1000,price:"grahamsmel",q:"grahamsmel økologisk"},
   {id:"maltmel",name:"Maltmel",minGrams:100,buyGrams:500,price:"maltmel",q:"aktivt maltmel"},
-  {id:"pizzamel",name:"Pizzamel",minGrams:2000,buyGrams:5000,price:"caputo-pizzeria",q:"Caputo Pizzeria mel"},
-  {id:"pizzamel-saccorosso",name:"Pizzamel Saccorosso",minGrams:2000,buyGrams:5000,price:"caputo-saccorosso",q:"Caputo Saccorosso mel"},
-  {id:"pizzamel-nuvola",name:"Pizzamel Nuvola",minGrams:1000,buyGrams:5000,price:"caputo-nuvola",q:"Caputo Nuvola Super"},
+  {id:"pizzamel-caputo-bla",name:"Pizzamel Caputo blå",minGrams:2000,buyGrams:5000,price:"caputo-pizzeria",q:"Caputo Pizzeria mel 5 kg"},
+  {id:"pizzamel-caputo-rod",name:"Pizzamel Caputo rød",minGrams:2000,buyGrams:5000,price:"caputo-saccorosso",q:"Caputo Saccorosso Cuoco mel 5 kg"},
   {id:"semolina",name:"Semolina",minGrams:500,buyGrams:1000,price:"semola",q:"Caputo semola rimacinata"}
 ];
 // Gamle interne nøgler (beregnere, opskrifter) → dokument-id i "mel"
-const MEL_KEY={"hvedemel":"hvedemel","manitoba":"manitobamel","ølandshvede":"olandshvedemel","fuldkornshvede":"fuldkornshvedemel","rugmel":"rugmel","fuldkornsspelt":"speltmel","grahamsmel":"grahamsmel","maltmel":"maltmel","caputo-pizzeria":"pizzamel","caputo-saccorosso":"pizzamel-saccorosso","caputo-nuvola":"pizzamel-nuvola","semola":"semolina","havregryn":null};
+const MEL_KEY={"hvedemel":"hvedemel","manitoba":"manitobamel","ølandshvede":"olandshvedemel","fuldkornshvede":"fuldkornshvedemel","rugmel":"rugmel","fuldkornsspelt":"speltmel","grahamsmel":"grahamsmel","maltmel":"maltmel","caputo-pizzeria":"pizzamel-caputo-bla","caputo-saccorosso":"pizzamel-caputo-rod","caputo-nuvola":null,"semola":"semolina","havregryn":null};
 const melId=k=>k==null?null:(MEL_KEY[k]!==undefined?MEL_KEY[k]:k);
 const melStd=id=>MEL_STD.find(x=>x.id===id);
 const melSlug=name=>String(name).toLowerCase().replace(/æ/g,"ae").replace(/ø/g,"o").replace(/å/g,"aa").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||("mel-"+Date.now());
