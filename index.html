@@ -1655,7 +1655,7 @@ const gfmtKg=g=>g>=1000?kgfmt(g/1000)+" kg":Math.round(g)+" g";
 function melCard(d){
   const low=d.grams<d.minGrams, pct=Math.min(100,d.grams/Math.max(1,d.minGrams*2.5)*100), open=ui.melOpen===d.id, ord=(state.melOrdered||{})[d.id];
   return `<div class="inv${low?" low":""}">
-    <div class="hd"><span class="grow"><strong>${esc(d.name)}</strong><br>${ord?`<span class="tag ord">Bestilt</span>`:low?`<span class="tag low">Skal købes</span>`:`<small>Køb ved under ${gfmtKg(d.minGrams)}</small>`}</span><span class="kg">${esc(gfmtKg(d.grams).replace(/ (kg|g)$/,""))}<small> ${d.grams>=1000?"kg":"g"}</small></span></div>
+    <div class="hd"><span class="grow"><strong>${esc(d.name)}</strong><br>${ord?`<span class="tag ord">Bestilt</span>`:low?`<span class="tag low">Skal købes</span>`:`<small>Køb nyt, når under ${gfmtKg(d.minGrams)}</small>`}</span><span class="kg">${esc(gfmtKg(d.grams).replace(/ (kg|g)$/,""))}<small> ${d.grams>=1000?"kg":"g"}</small></span></div>
     <div class="lvl"><b style="width:${pct}%"></b></div>
     <div class="acts">
       ${ord?`<button class="btn small" data-act="melGot" data-id="${esc(d.id)}">Modtaget (+${gfmtKg(d.buyGrams)})</button><button class="btn small ghost" data-act="melUnorder" data-id="${esc(d.id)}">Fortryd</button>`
@@ -1670,8 +1670,8 @@ function renderMel(){
   if(!mel.ready){ $("#melBody").innerHTML=`<p class="muted">Henter mellageret …</p>`; return; }
   if(!all.length){
     const old=(state.inv&&state.inv.items)||[];
-    $("#melBody").innerHTML=`<div class="note"><strong>Optæl dit mel</strong><p>Skriv hvor mange gram du har af de melsorter, du bruger. Lad resten stå tomme. Du kan altid tilføje og rette senere.</p></div>
-      <div class="list" style="margin-top:12px">${MEL_STD.map(s=>{ const o=old.find(x=>melId(x.key)===s.id&&x.kg!=null); return `<div style="gap:10px"><span class="grow"><strong>${esc(s.name)}</strong><br><small>Køb ved under ${gfmtKg(s.minGrams)}</small></span><input class="plain melCount" data-id="${s.id}" inputmode="numeric" placeholder="gram" value="${o?Math.round(o.kg*1000):""}" style="width:104px;min-height:42px;padding:6px 10px"></div>`; }).join("")}</div>
+    $("#melBody").innerHTML=`<div class="note"><strong>Optæl dit mel</strong><p>Skriv hvor mange gram du har lige nu af de melsorter, du bruger, fx 1800 for 1,8 kg. Lad resten stå tomme. Grænsen og pakkestørrelsen er udfyldt for dig – dem kan du rette senere med Ret.</p></div>
+      <div class="list" style="margin-top:12px">${MEL_STD.map(s=>{ const o=old.find(x=>melId(x.key)===s.id&&x.kg!=null); return `<div style="gap:10px"><span class="grow"><strong>${esc(s.name)}</strong><br><small>Køb nyt, når under ${gfmtKg(s.minGrams)}</small></span><input class="plain melCount" data-id="${s.id}" inputmode="numeric" placeholder="gram" value="${o?Math.round(o.kg*1000):""}" style="width:104px;min-height:42px;padding:6px 10px"></div>`; }).join("")}</div>
       <button class="btn wide" style="margin-top:14px" data-act="melInit">Gem mellageret</button>`;
     return;
   }
@@ -1699,7 +1699,7 @@ function melEditSheet(id){
     <div class="fields" style="margin-top:12px">
       <div class="field"><label for="mlName">Navn</label><input id="mlName" class="plain" value="${esc(d.name)}" placeholder="Fx Ølandshvedemel"${id?"":` list="mlStd"`}><datalist id="mlStd">${MEL_STD.filter(s=>!mel.docs[s.id]).map(s=>`<option value="${esc(s.name)}">`).join("")}</datalist><small>Brug det almindelige danske navn, så det kan matches med indkøbslisten og kassebonner.</small></div>
       <div class="field"><label for="mlG">Har nu, gram</label><input id="mlG" class="plain" inputmode="numeric" value="${d.grams}"></div>
-      <div class="two"><div class="field"><label for="mlMin">Køb ved under, gram</label><input id="mlMin" class="plain" inputmode="numeric" value="${d.minGrams}"></div>
+      <div class="two"><div class="field"><label for="mlMin">Køb nyt, når under (gram)</label><input id="mlMin" class="plain" inputmode="numeric" value="${d.minGrams}"></div>
       <div class="field"><label for="mlBuy">Plejer at købe, gram</label><input id="mlBuy" class="plain" inputmode="numeric" value="${d.buyGrams}"></div></div>
     </div>
     <div class="row" style="margin-top:16px"><button class="btn" data-act="melSave" data-id="${esc(id||"")}">Gem</button><button class="btn ghost" data-act="closeModal">Annullér</button></div>
